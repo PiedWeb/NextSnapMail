@@ -1,3 +1,221 @@
+## 0.1.18 – Unreleased
+
+### Fixed
+
+- Preserve JavaScript model names in the release build so client-side models
+  can read folder and message collections returned by the server.
+
+### Security
+
+- Render IMAP message tags as text rather than HTML.
+- Exclude the Nextcloud server address and resolvable configured trusted
+  domains from image-proxy destinations. Deployments should also restrict
+  server-side network access at the network layer.
+- Do not show mail authentication badges or grant remote-image exceptions
+  based on unverified message headers.
+- Keep ordinary formatting while filtering out resource-loading declarations
+  in message CSS. CSS background images are no longer shown, even on demand.
+- Restrict file logging to the application's private logs directory. Custom
+  log paths are no longer used; invalid file targets fall back to stderr.
+- Bind webmail login cookies to the authenticated Nextcloud session and revoke
+  their binding on logout. Existing webmail cookies require a fresh sign-in.
+- Require certificate verification by default for HTTP requests.
+- Restrict the external image proxy to bounded downloads of supported image
+  types from verified public destinations. Redirects and IPv6-only image hosts
+  are not supported by this implementation.
+- Disable the legacy web-based integrity diagnostic and require administrator
+  authorization in the bundled legacy backup restore handler.
+- Validate mail protocol arguments and escape folder names in the clear-folder
+  dialog. Normalize incoming and outgoing MIME header values.
+- Restrict email link schemes and inline attachment types, and disable
+  responsive image source sets in sanitized messages.
+- Verify S/MIME signature integrity separately from message extraction and
+  certificate trust. Remove XXTEA from normal encryption and decryption.
+- Keep the GnuPG keyring in the private account storage rather than redirecting
+  it to a predictable temporary path. Treat key lookup patterns as operands.
+
+### Upgrade notes
+
+- Existing webmail sessions need to be established again after upgrading.
+  Configured Nextcloud-assisted mail sign-in can do this automatically.
+- The update does not replace installed legacy plugins. Review Avatars, Backup,
+  Change Password cPanel and Two Factor Authentication; disable unpatched
+  copies or replace them with verified fixed versions. Before disabling the
+  legacy webmail 2FA plugin, verify that equivalent protection is active.
+- If Fail2ban or another service monitors NextSnapMail's file logs, update it
+  to use the private application logs directory. System and mail-server logs
+  are not changed by this update.
+- Data encrypted with the old XXTEA format is not accepted by the normal
+  runtime. Back up application data before upgrading; do not delete stored
+  encryption keys as a workaround.
+
+## 0.1.17 – 2026-11-10
+
+### Fixed
+
+- Add content-based cache busting to the main stylesheet URL used by the
+  embedded Nextcloud user and administration views. Normal browser reloads now
+  request the current toolbar icon styles instead of returning to a previously
+  cached stylesheet after a hard reload.
+
+## 0.1.16 – 2026-11-09
+
+### Fixed
+
+- Regenerate the precompressed Brotli and gzip variants of the main webmail
+  stylesheets. Web servers that prefer precompressed assets now deliver the
+  current toolbar icon rules instead of the older stylesheet bundled with
+  0.1.15, so the semantic SVG toolbar icons are visible without requiring a
+  hard browser reload.
+
+## 0.1.15 – 2026-11-07
+
+### Added
+
+- Add Polish, Russian, Simplified Chinese and Traditional Chinese translations
+  for the new search scopes, unread-folder filter and out-of-office interface.
+- Add consistent, scalable and semantically colored SVG icons to the main
+  message toolbar so its actions remain recognizable in light and dark themes.
+- Offer a protected complete administration view when Safari or iPadOS cannot
+  display the embedded administration interface.
+
+### Changed
+
+- Correct the declared compatibility range to Nextcloud 32–35 and PHP 8.1 or
+  newer. Older Nextcloud releases were inherited from the former integration
+  metadata but are not part of NextSnapMail's maintained compatibility range.
+- Use the complete email address as the initial display name for newly
+  connected Gmail and Google Workspace additional accounts, so multiple Google
+  accounts can be distinguished in the account menu.
+- Establish the integrated administrator session in the top-level Nextcloud
+  settings response for Safari and iPadOS compatibility.
+- Replace the main message toolbar's platform-dependent emoji with the new SVG
+  icon set.
+- Add content-based cache busting for the main webmail stylesheet so regular
+  reloads immediately use updated interface styles without requiring a hard
+  browser refresh.
+- Present the product consistently as NextSnapMail, expose the NextSnapMail app
+  version separately from the embedded SnappyMail 2.38.2 base, and retain the
+  upstream attribution without renaming compatibility-sensitive internals.
+
+## 0.1.14 – 2026-10-17
+
+### Added
+
+- Begin the native Nextcloud administration integration: the complete existing
+  domain and webmail configuration is available directly from the NextSnapMail
+  administration section without a second administrator login.
+- Add a dedicated Nextcloud-admin-only endpoint for every embedded
+  administration request.
+- Add a page-based administration navigation for domains and Google OAuth,
+  webmail settings, extensions, Nextcloud integration, and data migration.
+
+### Changed
+
+- Hide the redundant embedded SnappyMail administration sidebar and logout
+  controls in favor of the NextSnapMail navigation.
+- Move Google OAuth settings next to the mail-domain configuration and place
+  import and reset operations on their own administration page.
+- Present all former webmail administration subsections in the main
+  NextSnapMail navigation and use SnappyMail's actual `settings/*` routes so
+  existing domains and domain creation remain available.
+- Restyle embedded administration forms, tables, dialogs, controls and domain
+  actions to match the Nextcloud interface more closely.
+- Treat the bundled Nextcloud integration as an internal system module: load it
+  independently of optional plugin support and hide it from the extension list.
+- Move the configurable contact-suggestion and calendar options of that system
+  module into the regular Nextcloud integration settings.
+- Replace legacy extension action glyphs with Material Design icons and hide
+  activation controls for extensions that are not installed.
+- Reorder the integrated administration navigation and consistently use
+  Nextcloud-style Material icons and NextSnapMail branding throughout it.
+- Show mail-domain management before the Google OAuth configuration and remove
+  the obsolete iframe-mode choice from the visible Nextcloud administration.
+- Keep `rainloop.user` and `nextsnapmail.user` independently selectable and
+  editable during normal filter changes. Merge the legacy filters and remove
+  `rainloop.user` only after the user explicitly starts a successful migration.
+
+### Fixed
+
+- Use the driver-specific `Pdo\Mysql` SSL constants on current PHP versions
+  while retaining compatibility fallbacks for older PHP releases, preventing
+  PHP 8.5 deprecation warnings from the database and password-plugin PDO
+  connections (issue #56).
+- Preserve visible message content wrapped in leaked MJML `mj-raw` elements
+  while continuing to sanitize the contained HTML normally (issue #55).
+- Prevent additional mail accounts from replacing the shared CardDAV URL and
+  credentials. CardDAV settings are read-only while an additional account is
+  active and server-side requests attempting to change them are rejected.
+- Preserve Sieve model class names in the minified JavaScript bundle so server
+  scripts and filters are recognized outside debug mode (issue #54).
+- Show a clear IMAP, SMTP and optional Sieve result after testing a domain
+  configuration.
+- Close every administration dialog reliably when a Nextcloud theme suppresses
+  SnappyMail's original closing transition.
+- Close the domain-test credentials dialog directly after testing or
+  cancelling instead of depending on a browser animation event.
+- Make the confirmation action in the domain connection-test credentials
+  dialog close reliably while retaining form submission with the Enter key.
+- Save newly created filters reliably when the Done button is used.
+
+### Security
+
+- Require an active Nextcloud administrator session for the integrated admin
+  page and all of its follow-up API requests while retaining SnappyMail's own
+  request token validation.
+- Protect the legacy administration URL and its service requests with the same
+  Nextcloud administrator check, making the separate SnappyMail administrator
+  password unnecessary for this Nextcloud-only app.
+- Reject attempts to disable, delete or replace the mandatory Nextcloud system
+  module through package-management endpoints.
+
+## 0.1.13 – 2026-10-07
+
+### Added
+
+- Add selectable search scopes below the regular search field and in Advanced
+  Search: the current folder, every folder in the account, or the current
+  folder including all subfolders.
+- Add a dedicated multilingual out-of-office settings page that creates
+  date-limited Sieve vacation responses per account identity, automatically
+  uses the identity name and address, reports missing server capabilities and
+  offers full-period, daily, weekly or custom per-sender reply intervals.
+
+### Changed
+
+- Present the unread-folder control as a clearly labeled filter button in the
+  folder sidebar so it is no longer mistaken for a parent folder.
+- Use `nextsnapmail.user` for newly managed Sieve filters while retaining and
+  safely migrating existing `rainloop.user` filters without deleting them.
+
+## 0.1.12 – 2026-09-12
+
+### Changed
+
+- Use NextSnapMail-specific browser cookie names to avoid session collisions
+  with SnappyMail or related forks running on the same Nextcloud domain.
+- Treat a valid empty plugin repository as reachable instead of showing a
+  repository access warning.
+- Clear the new NextSnapMail cookie names during reset.
+- Avoid PHP 8.5 `curl_close()` deprecation warnings in bundled legacy plugin
+  clients.
+- Add administrator-controlled messages-per-page defaults, maximum values and
+  an enforced mode that locks the user setting when required.
+
+### Fixed
+
+- Persist validated integer settings instead of the originally submitted value,
+  fixing messages-per-page values above the old UI limit being accepted but not
+  applied consistently.
+
+### Security
+
+- Mark stored password parameters as sensitive so they are masked in exception
+  traces on supported PHP versions.
+- Guard Nextcloud login, logout and impersonation event handlers so a
+  NextSnapMail session cleanup/preparation problem cannot block the surrounding
+  Nextcloud action.
+
 ## 0.1.11 – 2026-09-12
 
 ### Added

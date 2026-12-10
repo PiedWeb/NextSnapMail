@@ -72,6 +72,11 @@
 		"SINCE_3_MONTHS": "do 3 miesięcy",
 		"SINCE_6_MONTHS": "do 6 miesięcy",
 		"SINCE_YEAR": "do roku",
+		"SCOPE": "Szukaj w",
+		"SCOPE_CURRENT": "Bieżący folder",
+		"SCOPE_ALL": "Wszystkie foldery",
+		"SCOPE_SUBTREE": "Bieżący folder wraz z podfolderami",
+		"SCOPE_SUBTREE_SHORT": "Bieżący folder i podfoldery",
 		"SUBFOLDERS": "Podfoldery",
 		"SUBFOLDERS_NONE": "Brak",
 		"SUBFOLDERS_SUBTREE": "Wszystkie",
@@ -86,7 +91,8 @@
 		"SENT_NAME": "Wysłane",
 		"DRAFTS_NAME": "Szkice",
 		"TRASH_NAME": "Kosz",
-		"ARCHIVE_NAME": "Archiwum"
+		"ARCHIVE_NAME": "Archiwum",
+		"SHOW_ONLY_UNREAD_FOLDERS": "Pokaż tylko foldery z nieprzeczytanymi wiadomościami"
 	},
 	"IMAP": {
 		"ACL_RIGHTS": "Uprawnienia",
@@ -482,6 +488,9 @@
 		"REMOVE_COLORS": "Usuń tło i kolory tekstu z treści wiadomości",
 		"ALLOW_STYLES": "Zezwalaj na style CSS",
 		"MESSAGE_PER_PAGE": "Wiadomości na stronę",
+		"MESSAGE_PER_PAGE_MAX": "Maximum: %COUNT%",
+		"MESSAGE_PER_PAGE_MAX_ALLOWED": "Only values up to %COUNT% are allowed.",
+		"MESSAGE_PER_PAGE_LOCKED": "Locked by administrator",
 		"CHECK_MAIL_INTERVAL": "Sprawdź pocztę co",
 		"MARK_MESSAGE_READ_AFTER": "Oznacz wiadomość jako przeczytaną po",
 		"MSG_DEFAULT_ACTION": "Domyślna akcja",

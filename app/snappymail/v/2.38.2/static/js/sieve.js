@@ -565,7 +565,32 @@
 		}
 	}
 
-	const SIEVE_FILE_NAME = 'rainloop.user';
+	const
+		SIEVE_FILE_NAME = 'nextsnapmail.user',
+		LEGACY_SIEVE_FILE_NAME = 'rainloop.user',
+		NEXTSNAPMAIL_VACATION_BLOCK_REGEX = /^# BEGIN:NEXTSNAPMAIL:VACATION\s*$[\s\S]*?^# END:NEXTSNAPMAIL:VACATION\s*$/gm;
+
+	const managedVacationBlock = script => {
+		const match = (script || '').match(NEXTSNAPMAIL_VACATION_BLOCK_REGEX);
+		return match?.[0] || '';
+	};
+
+	const addSieveRequirements = (script, requirements) => {
+		let match = script.match(/^\s*require\s+(\[[\s\S]*?\]|"(?:\\.|[^"])*")\s*;/m),
+			values = [];
+		if (match) {
+			for (const item of match[1].matchAll(/"((?:\\.|[^"])*)"/g)) {
+				values.push(item[1].replace(/\\([\\"])/g, '$1'));
+			}
+		}
+		values.push(...requirements);
+		values = [...new Set(values)].sort();
+		const quote = value => '"' + value.replace(/(\\|")/g, '\\$1') + '"',
+			declaration = 'require [' + values.map(quote).join(',') + '];';
+		return match
+			? script.replace(match[0], declaration)
+			: declaration + '\r\n\r\n' + script;
+	};
 
 	// collectionToFileString
 	function filtersToSieveScript(filters)
@@ -574,9 +599,9 @@
 			split = /.{0,74}/g,
 			require = {},
 			parts = [
-				'# This is SnappyMail sieve script.',
-				'# Please don\'t change anything here.',
-				'# RAINLOOP:SIEVE',
+				'# This is a NextSnapMail Sieve script.',
+				'# Please do not edit managed sections manually.',
+				'# NEXTSNAPMAIL:SIEVE',
 				''
 			];
 
@@ -797,7 +822,7 @@
 			filters = [],
 			json,
 			filter;
-		if (script.length && script.includes('RAINLOOP:SIEVE')) {
+		if (script.length && (script.includes('NEXTSNAPMAIL:SIEVE') || script.includes('RAINLOOP:SIEVE'))) {
 			while ((json = regex.exec(script))) {
 				json = decodeURIComponent(escape(atob(json[1].replace(/\s+/g, ''))));
 				if (json && json.length && (json = JSON.parse(json))) {
@@ -823,7 +848,8 @@
 				exists: false,
 				nameError: false,
 				askDelete: false,
-				hasChanges: false
+				hasChanges: false,
+				migrating: false
 			});
 
 			this.filters = koArrayWithDestroy();
@@ -837,7 +863,14 @@
 		}
 
 		filtersToRaw() {
-			return filtersToSieveScript(this.filters);
+			let generated = filtersToSieveScript(this.filters);
+			const
+				vacation = managedVacationBlock(this.body());
+			if (vacation) {
+				generated = addSieveRequirements(generated, ['date', 'relational', 'vacation']);
+				return generated.replace(/\s+$/, '') + '\r\n\r\n' + vacation + '\r\n';
+			}
+			return generated;
 	//		this.body(filtersToSieveScript(this.filters));
 		}
 
@@ -856,10 +889,22 @@
 		}
 
 		/**
-		 * Only 'rainloop.user' script supports filters
+		 * NextSnapMail's script and the legacy RainLoop script support filters.
 		 */
 		allowFilters() {
+			return [SIEVE_FILE_NAME, LEGACY_SIEVE_FILE_NAME].includes(this.name());
+		}
+
+		isPreferredFiltersScript() {
 			return SIEVE_FILE_NAME === this.name();
+		}
+
+		isLegacyFiltersScript() {
+			return LEGACY_SIEVE_FILE_NAME === this.name();
+		}
+
+		migrateToNextSnapMail() {
+			window.Sieve.migrateLegacyScript(this);
 		}
 
 		/**
@@ -3850,12 +3895,17 @@
 		}
 
 		addFilter() {
-			/* this = SieveScriptModel */
+			// Knockout may invoke this handler with either the popup or the script
+			// as its context, depending on where the button is rendered.
+			const script = 'function' === typeof this.script ? this.script() : this;
 			const filter = new FilterModel();
 			filter.generateID();
 			FilterPopupView.showModal([
 				filter,
-				() => this.filters.push(filter.assignTo())
+				() => {
+					script.filters.push(filter.assignTo());
+					script.hasChanges(true);
+				}
 			]);
 		}
 
@@ -3938,10 +3988,18 @@
 							data.Result.Scripts.map(aItem => SieveScriptModel.reviveFromJson(aItem)).filter(v => v)
 						);
 	*/
+						const loadedScripts = [];
 						forEachObjectValue(data.Result.Scripts, value => {
 							value = SieveScriptModel.reviveFromJson(value);
-							value && (value.allowFilters() ? scripts.unshift(value) : scripts.push(value));
+							value && loadedScripts.push(value);
 						});
+						loadedScripts.sort((left, right) => {
+							const rank = script => script.isPreferredFiltersScript()
+								? 0
+								: (LEGACY_SIEVE_FILE_NAME === script.name() ? 1 : 2);
+							return rank(left) - rank(right) || left.name().localeCompare(right.name());
+						});
+						scripts(loadedScripts);
 					}
 				});
 			}
@@ -3956,6 +4014,83 @@
 						: scripts.remove(script)
 				,
 				{name:script.name()}
+			);
+		},
+
+		migrateLegacyScript: legacyScript => {
+			if (!legacyScript?.isLegacyFiltersScript() || legacyScript.migrating()) {
+				return;
+			}
+
+			serverError(false);
+			legacyScript.migrating(true);
+			const preferredScript = scripts.find(script => script.isPreferredFiltersScript()),
+				mergedFilters = [],
+				positions = new Map();
+
+			[...(preferredScript?.filters() || []), ...legacyScript.filters()].forEach(filter => {
+				const key = filter.id || JSON.stringify(filter.toJSON());
+				if (positions.has(key)) {
+					mergedFilters[positions.get(key)] = filter;
+				} else {
+					positions.set(key, mergedFilters.length);
+					mergedFilters.push(filter);
+				}
+			});
+
+			const migratedScript = new SieveScriptModel();
+			migratedScript.name(SIEVE_FILE_NAME);
+			migratedScript.filters(mergedFilters);
+			migratedScript.body(
+				preferredScript && managedVacationBlock(preferredScript.body())
+					? preferredScript.body()
+					: legacyScript.body()
+			);
+
+			const fail = (error, data) => {
+				legacyScript.migrating(false);
+				setError(data?.messageAdditional || getNotification(error));
+			},
+				shouldActivate = legacyScript.active() || preferredScript?.active(),
+				finish = () => {
+					legacyScript.migrating(false);
+					window.Sieve.updateList();
+				};
+			const removeLegacy = () => Remote.request('FiltersScriptDelete',
+				(error, data) => {
+					if (error) {
+						fail(error, data);
+					} else if (shouldActivate) {
+						// Some ManageSieve servers clear the active marker while deleting
+						// the formerly active legacy script. Assert the target once more.
+						Remote.request('FiltersScriptActivate',
+							(activateError, activateData) => activateError ? fail(activateError, activateData) : finish(),
+							{name: SIEVE_FILE_NAME}
+						);
+					} else {
+						finish();
+					}
+				},
+				{name: LEGACY_SIEVE_FILE_NAME}
+			);
+			const activateAndRemove = () => {
+				if (shouldActivate) {
+					Remote.request('FiltersScriptActivate',
+						(error, data) => error ? fail(error, data) : removeLegacy(),
+						{name: SIEVE_FILE_NAME}
+					);
+				} else {
+					removeLegacy();
+				}
+			};
+
+			Remote.request('FiltersScriptSave',
+				(error, data) => error ? fail(error, data) : activateAndRemove(),
+				{
+					name: SIEVE_FILE_NAME,
+					active: shouldActivate || false,
+					body: migratedScript.filtersToRaw()
+				}
 			);
 		},
 

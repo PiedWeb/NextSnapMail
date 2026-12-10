@@ -72,6 +72,12 @@
 		"SINCE_3_MONTHS": "Nicht älter als 3 Monate",
 		"SINCE_6_MONTHS": "Nicht älter als 6 Monate",
 		"SINCE_YEAR": "Nicht älter als ein Jahr",
+		"SCOPE": "Suchen in",
+		"SCOPE_CURRENT": "Aktueller Ordner",
+		"SCOPE_ALL": "Alle Ordner",
+		"SCOPE_SUBTREE": "Aktueller Ordner inklusive Unterordner",
+		"SCOPE_SUBTREE_SHORT": "Aktueller Ordner inkl. Unterordner",
+		"TERM": "Suchbegriff",
 		"SUBFOLDERS": "Unterordner",
 		"SUBFOLDERS_NONE": "Keine",
 		"SUBFOLDERS_SUBTREE": "Alle",
@@ -86,7 +92,8 @@
 		"SENT_NAME": "Gesendet",
 		"DRAFTS_NAME": "Entwürfe",
 		"TRASH_NAME": "Papierkorb",
-		"ARCHIVE_NAME": "Archiv"
+		"ARCHIVE_NAME": "Archiv",
+		"SHOW_ONLY_UNREAD_FOLDERS": "Nur Ordner mit ungelesenen Nachrichten anzeigen"
 	},
 	"IMAP": {
 		"ACL_RIGHTS": "Rights",
@@ -122,6 +129,7 @@
 		"EMPTY_LIST": "Liste ist leer",
 		"EMPTY_SEARCH_LIST": "Keine Treffer für Ihre Suche",
 		"SEARCH_RESULT_FOR": "Suchergebnisse für \"%SEARCH%\"",
+		"SELECT_SINGLE_FOLDER": "Wählen Sie zum Verschieben, Kopieren oder Löschen nur Nachrichten aus einem Ordner gleichzeitig aus.",
 		"BACK_TO_MESSAGE_LIST": "Zurück zur Nachrichtenliste",
 		"PUT_MESSAGE_HERE": "Ziehen Sie die Nachricht hierhin, um sie in der Liste anzuzeigen.",
 		"TODAY_AT": "Heute um %TIME%",
@@ -261,7 +269,7 @@
 		"ERROR_EMPTY_BODY": "Inhalt der Nachricht ist leer"
 	},
 	"POPUPS_ASK": {
-		"EXIT_ARE_YOU_SURE": "Sind Sie sicher, dass Sie SnappyMail beenden möchten?",
+		"EXIT_ARE_YOU_SURE": "Sind Sie sicher, dass Sie NextSnapMail beenden möchten?",
 		"DESC_WANT_CLOSE_THIS_WINDOW": "Sind Sie sicher, dass Sie dieses Fenster schließen möchten?",
 		"DESC_WANT_DELETE_MESSAGES": "Sind Sie sicher, dass Sie diese Nachricht(en) löschen möchten?"
 	},
@@ -446,6 +454,8 @@
 		"SIMPLE": "Einfach",
 		"ADVANCED": "Erweitert",
 		"BUTTON_ADD_SCRIPT": "Skript hinzufügen",
+		"BUTTON_MIGRATE_LEGACY": "RainLoop-Filter jetzt übernehmen",
+		"LEGACY_SCRIPT_FOUND": "Ein altes RainLoop-Filterskript wurde erkannt. Die Filter werden mit nextsnapmail.user zusammengeführt und rainloop.user wird anschließend entfernt.",
 		"SUBNAME_MOVE_TO": "Verschieben nach \"%FOLDER%\"",
 		"SUBNAME_FORWARD_TO": "Weiterleiten nach \"%EMAIL%\"",
 		"SUBNAME_REJECT": "Ablehnen",
@@ -482,6 +492,9 @@
 		"REMOVE_COLORS": "Entferne Hintergrund- und Textfarben aus der Nachricht",
 		"ALLOW_STYLES": "Erlaube erweiterte Darstellungen in Nachrichten (CSS <style>)",
 		"MESSAGE_PER_PAGE": "Nachrichten pro Seite",
+		"MESSAGE_PER_PAGE_MAX": "Maximum: %COUNT%",
+		"MESSAGE_PER_PAGE_MAX_ALLOWED": "Es sind nur Werte bis %COUNT% erlaubt.",
+		"MESSAGE_PER_PAGE_LOCKED": "Durch Administrator festgelegt",
 		"CHECK_MAIL_INTERVAL": "Prüfintervall für neue Nachrichten",
 		"MARK_MESSAGE_READ_AFTER": "Nachricht als gelesen markieren nach",
 		"MSG_DEFAULT_ACTION": "Standardaktion",
@@ -512,6 +525,7 @@
 		"LABEL_CONTACTS_SYNC_SERVER": "Server",
 		"LABEL_CONTACTS_SYNC_AB_URL": "Adressbuch-URL",
 		"LABEL_CONTACTS_SYNC_USER": "Benutzer",
+		"NOTICE_CONTACTS_SYNC_SHARED": "Die CardDAV-Synchronisierung wird von allen E-Mail-Konten gemeinsam verwendet. Wechseln Sie zum Hauptkonto, um diese Einstellungen zu ändern.",
 		"SYNC_READ": "Nur lesend"
 	},
 	"SETTINGS_THEMES": {

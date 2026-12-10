@@ -17,11 +17,45 @@ class SnappyMailResponse extends \OCP\AppFramework\Http\Response
 
 class SnappyMailHelper
 {
+	public static function ensureAdminSession() : void
+	{
+		$user = \OC::$server->get(\OCP\IUserSession::class)->getUser();
+		if (!$user || !\OC_User::isAdminUser($user->getUID())) {
+			throw new \RuntimeException('NextSnapMail administration requires a Nextcloud administrator session.');
+		}
+
+		static::loadApp();
+		$config = \RainLoop\Api::Config();
+		if (!$config->Get('security', 'allow_admin_panel', true)) {
+			throw new \RuntimeException('NextSnapMail administration is disabled.');
+		}
+
+		$actions = \RainLoop\Api::Actions();
+		if (!$actions->IsAdminLoggined(false)) {
+			$random = \MailSo\Base\Utils::Sha1Rand();
+			if (!$actions->Cacher(null, true)->Set(\RainLoop\KeyPathHelper::SessionAdminKey($random), \time())) {
+				throw new \RuntimeException('Could not create the NextSnapMail administrator session.');
+			}
+
+			$token = \RainLoop\Utils::EncodeKeyValuesQ(['token', $random]);
+			if (!$token) {
+				throw new \RuntimeException('Could not encode the NextSnapMail administrator session.');
+			}
+			\SnappyMail\Cookies::set('nsmadmin', $token);
+		}
+	}
 
 	public static function loadApp() : void
 	{
+		$app_dir = \dirname(\dirname(__DIR__)) . '/app';
+
 		if (\class_exists('RainLoop\\Api')) {
-			return;
+			$expected = \realpath($app_dir);
+			$actual = \defined('APP_INDEX_ROOT_PATH') ? \realpath(APP_INDEX_ROOT_PATH) : false;
+			if ($expected && $actual && $expected === $actual) {
+				return;
+			}
+			throw new \RuntimeException('NextSnapMail cannot start because another SnappyMail-compatible app is already loaded in the same request.');
 		}
 
 		// Nextcloud the default spl_autoload_register() not working
@@ -39,7 +73,6 @@ class SnappyMailHelper
 //		include APP_INDEX_ROOT_PATH.'snappymail/v/'.APP_VERSION.'/include.php';
 //		define('APP_DATA_FOLDER_PATH', \rtrim(\trim(\OC::$server->getSystemConfig()->getValue('datadirectory', '')), '\\/').'/appdata_nextsnapmail/');
 
-		$app_dir = \dirname(\dirname(__DIR__)) . '/app';
 		require_once $app_dir . '/index.php';
 	}
 
@@ -64,7 +97,7 @@ class SnappyMailHelper
 					if ($oActions->Cacher(null, true)->Set(\RainLoop\KeyPathHelper::SessionAdminKey($sRand), \time())) {
 						$sToken = \RainLoop\Utils::EncodeKeyValuesQ(array('token', $sRand));
 //						$oActions->setAdminAuthToken($sToken);
-						\SnappyMail\Cookies::set('smadmin', $sToken);
+						\SnappyMail\Cookies::set('nsmadmin', $sToken);
 					}
 				}
 			} else {
@@ -226,13 +259,13 @@ class SnappyMailHelper
 		return $sUrl;
 	}
 
-	public static function encodePassword(string $sPassword, string $sSalt) : string
+	public static function encodePassword(#[\SensitiveParameter] string $sPassword, string $sSalt) : string
 	{
 		static::loadApp();
 		return \SnappyMail\Crypt::EncryptUrlSafe($sPassword, $sSalt);
 	}
 
-	public static function decodePassword(string $sPassword, string $sSalt) : ?\SnappyMail\SensitiveString
+	public static function decodePassword(#[\SensitiveParameter] string $sPassword, string $sSalt) : ?\SnappyMail\SensitiveString
 	{
 		static::loadApp();
 		$result = \SnappyMail\Crypt::DecryptUrlSafe($sPassword, $sSalt);

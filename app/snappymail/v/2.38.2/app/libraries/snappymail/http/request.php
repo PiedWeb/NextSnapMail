@@ -18,7 +18,7 @@ abstract class Request
 		$max_response_kb = 1024,
 		$user_agent,
 		$max_redirects = 0,
-		$verify_peer = false,
+		$verify_peer = true,
 		$proxy = null,
 		$proxy_auth = null;
 
@@ -47,7 +47,7 @@ abstract class Request
 
 	function __construct()
 	{
-		$this->user_agent = 'SnappyMail/' . APP_VERSION;
+		$this->user_agent = 'NextSnapMail/' . (defined('NEXTSNAPMAIL_VERSION') ? NEXTSNAPMAIL_VERSION : APP_VERSION);
 	}
 
 	public function setAuth(int $type, string $user,

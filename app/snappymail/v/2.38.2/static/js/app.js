@@ -1276,6 +1276,8 @@
 			const self = this;
 
 			self.messagesPerPage = ko.observable(25).extend({ debounce: 999 });
+			self.messagesPerPageMax = 1000;
+			self.messagesPerPageEnforced = ko.observable(false);
 			self.checkMailInterval = ko.observable(15).extend({ debounce: 999 });
 			self.messageReadDelay = ko.observable(5).extend({ debounce: 999 });
 
@@ -1426,6 +1428,8 @@
 			self.messageReadDelay(pInt(SettingsGet('MessageReadDelay')));
 			self.autoLogout(pInt(SettingsGet('AutoLogout')));
 			self.keyPassForget(pInt(SettingsGet('keyPassForget')));
+			self.messagesPerPageMax = pInt(SettingsGet('MessagesPerPageMax'), 1000);
+			self.messagesPerPageEnforced(!!SettingsGet('MessagesPerPageEnforced'));
 		}
 	};
 
@@ -1604,7 +1608,9 @@
 			"'": '&#x27;'
 		},
 
-		keepTagContent = 'form,button,data', // font
+		// Some senders leak MJML's mj-raw authoring wrapper into delivered HTML.
+		// Unwrap it so its visible children still pass through the normal sanitizer.
+		keepTagContent = 'form,button,data,mj-raw', // font
 
 		allowedTags = [
 			// Structural Elements:
@@ -1708,14 +1714,24 @@
 			return url;
 		},
 
-		cleanCSS = source =>
-			source.trim()
-				.replace(/;\s*-[^;]+/g, '')
-				.replace(/^\s*-[^;]+(;|$)/g, '')
-				.replace(/white-space[^;]+/g, '')
-				// Drop Microsoft Office style properties
-	//			.replace(/mso-[^:;]+:[^;]+/gi, '')
-		,
+		// Rebuild declarations from inert CSSOM. Do not retain URL-capable
+		// properties, custom properties, or unrecognized CSS functions.
+		safeMailStyle = /^(?:color|background-color|font(?:-(?:family|size|style|weight|variant))?|line-height|text-(?:align|decoration(?:-line|-style|-color)?|indent|transform)|letter-spacing|word-spacing|word-break|overflow-wrap|white-space|vertical-align|width|height|(?:min|max)-(?:width|height)|(?:margin|padding)(?:-(?:top|right|bottom|left))?|border(?:-(?:top|right|bottom|left|color|style|width|radius|collapse|spacing)(?:-(?:color|style|width))?)?|display|visibility|table-layout|list-style-type|direction|opacity)$/,
+		cleanCSS = source => {
+			const input = createElement('span').style,
+				output = createElement('span').style;
+			input.cssText = source;
+			for (const property of Array.from(input)) {
+				if (safeMailStyle.test(property)) {
+					const value = input.getPropertyValue(property);
+					if (/^[\p{L}\p{N}\s#%,.+\-"'()]+$/u.test(value)
+					 && !/[()]/.test(value.replace(/(?:rgba?|hsla?)\([\d\s.,%+-]+\)/gi, ''))) {
+						output.setProperty(property, value, input.getPropertyPriority(property));
+					}
+				}
+			}
+			return output.cssText;
+		},
 
 		/*
 			Parses given css string, and returns css object
@@ -1778,7 +1794,7 @@
 						.split(/\s+/g).map(item => item.replace(/^(:root|html)$/, '')).join(' ').trim();
 
 					// determine the type
-					if (selector.includes('@media')) {
+					if (/^@media\s+[\w\s().:,/%-]+$/i.test(selector)) {
 						// we have a media query
 						css.push({
 							selector: selector,
@@ -1856,7 +1872,7 @@
 					// hr
 					'noshade',
 					// img
-					'hspace', 'sizes', 'srcset', 'vspace',
+					'hspace', 'vspace',
 					// meter
 					'low', 'high', 'optimum', 'value',
 					// ol
@@ -2036,7 +2052,8 @@
 	//			} else
 				if ('A' === name) {
 					value = oElement.href;
-					if (!/^([a-z]+):/i.test(value)) {
+					const safeLink = /^(?:https?|mailto|tel):/i;
+					if (!safeLink.test(value) || !safeLink.test(stripTracking(value))) {
 						setAttribute('data-x-href-broken', value);
 						delAttribute('href');
 					} else {
@@ -2046,7 +2063,7 @@
 							setAttribute('data-x-href-tracking', value);
 						}
 						setAttribute('target', '_blank');
-	//					setAttribute('rel', 'external nofollow noopener noreferrer');
+						setAttribute('rel', 'noopener noreferrer');
 					}
 					setAttribute('tabindex', '-1');
 					aColor && !oElement.style.color && (oElement.style.color = aColor);
@@ -2134,9 +2151,7 @@
 					}
 				}
 
-				if (hasAttribute('background')) {
-					oStyle.backgroundImage = 'url("' + delAttribute('background') + '")';
-				}
+				delAttribute('background');
 
 				if (hasAttribute('bgcolor')) {
 					oStyle.backgroundColor = delAttribute('bgcolor');
@@ -2156,44 +2171,6 @@
 					oStyle.removeProperty('cursor');
 					oStyle.removeProperty('min-width');
 
-					const
-						urls_remote = [], // 'data-x-style-url'
-						urls_broken = []; // 'data-x-broken-style-src'
-					['backgroundImage', 'listStyleImage', 'content'].forEach(property => {
-						if (oStyle[property]) {
-							let value = oStyle[property],
-								found = value.match(/url\s*\(([^)]+)\)/i);
-							if (found) {
-								oStyle[property] = null;
-								found = found[1].replace(/^["'\s]+|["'\s]+$/g, '');
-								let lowerUrl = found.toLowerCase();
-								if (lowerUrl.startsWith('cid:')) {
-									const attachment = findAttachmentByCid(found);
-									if (attachment?.linkPreview && name) {
-										oStyle[property] = "url('" + attachment.linkPreview() + "')";
-										attachment.isInline(true);
-										attachment.isLinked(true);
-									}
-								} else if (httpre.test(lowerUrl)) {
-									result.hasExternals = true;
-									urls_remote.push([property, found]);
-								} else if (lowerUrl.startsWith('data:image/')) {
-									oStyle[property] = value;
-								} else {
-									urls_broken.push([property, found]);
-								}
-							}
-						}
-					});
-	//				oStyle.removeProperty('background-image');
-	//				oStyle.removeProperty('list-style-image');
-
-					if (urls_remote.length) {
-						setAttribute('data-x-style-url', JSON.stringify(urls_remote));
-					}
-					if (urls_broken.length) {
-						setAttribute('data-x-style-broken-urls', JSON.stringify(urls_broken));
-					}
 	/*
 					// https://github.com/the-djmaze/snappymail/issues/1082
 					if (11 > pInt(oStyle.fontSize)) {
@@ -2209,8 +2186,8 @@
 						oStyle.removeProperty('color');
 					}
 
-					oStyle.cssText && (oStyle.cssText = cleanCSS(oStyle.cssText));
 				}
+				oStyle.cssText && (oStyle.cssText = cleanCSS(oStyle.cssText));
 			});
 
 			isMsg && blockquoteSwitcher();
@@ -6431,6 +6408,13 @@ body > * {
 		 */
 		revivePropertiesFromJson(json) {
 			if (super.revivePropertiesFromJson(json)) {
+				// Ignore results from older cache entries as well.
+				this.spf = [];
+				this.dkim = [];
+				this.dmarc = [];
+				if (isArray(this.from)) {
+					this.from.forEach(sender => { if (sender) sender.dkimStatus = 'none'; });
+				}
 	//			this.foundCIDs = isArray(json.FoundCIDs) ? json.FoundCIDs : [];
 	//			this.attachments(AttachmentCollectionModel.reviveFromJson(json.attachments, this.foundCIDs));
 	//			this.headers(MimeHeaderCollectionModel.reviveFromJson(json.headers));
@@ -6707,14 +6691,6 @@ body > * {
 					if (isValid(src)) {
 						node.src = useProxy ? proxy(src) : src;
 					}
-				});
-
-				body.querySelectorAll('[data-x-style-url]').forEach(node => {
-					JSON.parse(node.dataset.xStyleUrl).forEach(data => {
-						if (isValid(data[1])) {
-							node.style[data[0]] = "url('" + (useProxy ? proxy(data[1]) : data[1]) + "')";
-						}
-					});
 				});
 
 				this.hasImages(hasImages);
@@ -7020,13 +6996,28 @@ body > * {
 		},
 
 		listCheckedOrSelectedUidsWithSubMails: () => {
-			let result = new Set;
+			let result = new Set,
+				folder = '';
 			MessagelistUserStore.listCheckedOrSelected().forEach(message => {
+				folder = folder && folder !== message.folder ? null : (null === folder ? null : message.folder);
 				result.add(message.uid);
-				result.folder = message.folder;
 				if (1 < message.threadsLen()) {
 					message.threads().forEach(result.add, result);
 				}
+			});
+			result.folder = folder || '';
+			return result;
+		},
+
+		listCheckedOrSelectedUidsByFolder: () => {
+			const result = new Map;
+			MessagelistUserStore.listCheckedOrSelected().forEach(message => {
+				const uids = result.get(message.folder) || new Set;
+				uids.add(message.uid);
+				if (1 < message.threadsLen()) {
+					message.threads().forEach(uids.add, uids);
+				}
+				result.set(message.folder, uids);
 			});
 			return result;
 		}
@@ -7238,10 +7229,11 @@ body > * {
 			params = {};
 		}
 
+		const crossFolderSearch = /(?:^|&)in=(?:all|subtree)(?:&|$)/.test(MessagelistUserStore.listSearch());
 		Remote.abort('MessageList', 'reload').request('MessageList',
 			fCallback,
 			params,
-			60000, // 60 seconds before aborting
+			crossFolderSearch ? 180000 : 60000,
 			sGetAdd
 		);
 	};
@@ -8630,6 +8622,10 @@ body > * {
 						ko.dataFor(doc.elementFromPoint(e.clientX, e.clientY))?.checked?.(true);
 
 						const uids = MessagelistUserStore.listCheckedOrSelectedUidsWithSubMails();
+						if (!uids.folder) {
+							e.preventDefault();
+							return;
+						}
 						dragImage.querySelector('.text').textContent = uids.size;
 
 						// Make sure Chrome shows it
@@ -9347,6 +9343,7 @@ body > * {
 
 	addObservablesTo(ContactUserStore, {
 		allowSync: false, // Admin setting
+		syncReadOnly: false,
 		syncMode: 0,
 		syncUrl: '',
 		syncUser: '',
@@ -9389,6 +9386,7 @@ body > * {
 		let config = SettingsGet('ContactsSync');
 		ContactUserStore.allowSync(!!config);
 		if (config) {
+			ContactUserStore.syncReadOnly(!!config.ReadOnly);
 			ContactUserStore.syncMode(config.Mode);
 			ContactUserStore.syncUrl(config.Url);
 			ContactUserStore.syncUser(config.User);
@@ -11158,7 +11156,7 @@ body > * {
 				AccountUserStore.loading(true);
 				stopEvent(event);
 				Remote.request('AccountSwitch',
-					(iError/*, oData*/) => {
+					(iError, oData) => {
 						if (iError) {
 							AccountUserStore.loading(false);
 							alert('Account error: ' + getNotification(iError).replace('%EMAIL%', email));
@@ -11166,6 +11164,7 @@ body > * {
 								showScreenPopup(AccountPopupView, [account]);
 							}
 						} else {
+							ContactUserStore.syncReadOnly(!!oData?.Result?.contactsSyncReadOnly);
 	/*						// Not working yet
 							forEachObjectEntry(oData.Result, (key, value) => rl.settings.set(key, value));
 	//						MessageUserStore.message();
@@ -13258,7 +13257,7 @@ body > * {
 				dangerDescHtml: () => {
 	//				const folder = this.folder();
 	//				return i18n('POPUPS_CLEAR_FOLDER/DANGER_DESC_HTML_1', { FOLDER: folder.fullName.replace(folder.delimiter, ' / ') });
-					return i18n('POPUPS_CLEAR_FOLDER/DANGER_DESC_HTML_1', { FOLDER: this.folder()?.localName() });
+					return i18n('POPUPS_CLEAR_FOLDER/DANGER_DESC_HTML_1', { FOLDER: encodeHtml(this.folder()?.localName() ?? '') });
 				}
 			});
 
@@ -13290,11 +13289,51 @@ body > * {
 		}
 	}
 
+	const
+		structuredSearchKeys = [
+			'simple', 'from', 'to', 'subject', 'text', 'keyword', 'in', 'since', 'before',
+			'attachment', 'unseen', 'flagged', 'answered', 'unanswered'
+		],
+		searchScopeOptions = () => [
+			{ id: '', name: i18n('SEARCH/SCOPE_CURRENT') },
+			{ id: 'all', name: i18n('SEARCH/SCOPE_ALL') },
+			{ id: 'subtree', name: i18n('SEARCH/SCOPE_SUBTREE') }
+		],
+		searchScopeFromValue = search => {
+			const scope = new URLSearchParams(search).get('in');
+			return ['all', 'subtree'].includes(scope) ? scope : '';
+		},
+		simpleSearchDisplayValue = search => {
+			const params = new URLSearchParams(search),
+				keys = [...params.keys()];
+			return params.has('simple') && keys.every(key => ['simple', 'in'].includes(key))
+				? pString(params.get('simple'))
+				: search;
+		},
+		searchWithScope = (search, scope) => {
+			search = pString(search).trim();
+			if (!search) {
+				return '';
+			}
+			let params = new URLSearchParams(search);
+			const structured = [...params.keys()].some(key => structuredSearchKeys.includes(key));
+			if (!structured) {
+				if (!scope) {
+					return search;
+				}
+				params = new URLSearchParams;
+				params.set('simple', search);
+			}
+			scope ? params.set('in', scope) : params.delete('in');
+			return params.toString();
+		};
+
 	class AdvancedSearchPopupView extends AbstractViewPopup {
 		constructor() {
 			super('AdvancedSearch');
 
 			addObservablesTo(this, {
+				simple: '',
 				from: '',
 				to: '',
 				subject: '',
@@ -13310,8 +13349,6 @@ body > * {
 			});
 
 			addComputablesTo(this, {
-				showMultisearch: () => FolderUserStore.hasCapability('MULTISEARCH'),
-
 				// Almost the same as MessageModel.tagOptions
 				keywords: () => {
 					const keywords = [{value:'',label:''}];
@@ -13362,12 +13399,7 @@ body > * {
 
 				selectedTree: () => {
 					translateTrigger();
-					let prefix = 'SEARCH/SUBFOLDERS_';
-					return [
-						{ id: '', name: i18n(prefix + 'NONE') },
-						{ id: 'subtree-one', name: i18n(prefix + 'SUBTREE_ONE') },
-						{ id: 'subtree', name: i18n(prefix + 'SUBTREE') }
-					];
+					return searchScopeOptions();
 				}
 			});
 		}
@@ -13387,6 +13419,7 @@ body > * {
 				data = new FormData(),
 				append = (key, value) => value.length && data.append(key, value);
 
+			append('simple', self.simple().trim());
 			append('from', self.from().trim());
 			append('to', self.to().trim());
 			append('subject', self.subject().trim());
@@ -13428,6 +13461,8 @@ body > * {
 		onShow(search) {
 			const self = this,
 				params = new URLSearchParams('?'+search);
+			self.simple(pString(params.get('simple')) ||
+				(search && !search.includes('=') && !search.includes('&') ? search : ''));
 			self.from(pString(params.get('from')));
 			self.to(pString(params.get('to')));
 			self.subject(pString(params.get('subject')));
@@ -13455,14 +13490,34 @@ body > * {
 		 * @param {Array=} aMessages = null
 		 * @returns {void}
 		 */
-		listAction = (...args) => MessagelistUserStore.setAction(...args),
+		listAction = (folder, action, messages) => {
+			messages = messages || MessagelistUserStore.listChecked();
+			const groups = new Map;
+			messages.forEach(message => {
+				const items = groups.get(message.folder) || [];
+				items.push(message);
+				groups.set(message.folder, items);
+			});
+			if (groups.size) {
+				groups.forEach((items, messageFolder) =>
+					MessagelistUserStore.setAction(messageFolder, action, items)
+				);
+			} else {
+				MessagelistUserStore.setAction(folder, action, messages);
+			}
+		},
 
 		moveMessagesToFolderType = (toFolderType, bDelete) => {
-			let messages = MessagelistUserStore.listCheckedOrSelectedUidsWithSubMails();
-			messages.size && rl.app.moveMessagesToFolderType(
+			const groups = MessagelistUserStore.listCheckedOrSelectedUidsByFolder();
+			if (1 < groups.size) {
+				alert(i18n('MESSAGE_LIST/SELECT_SINGLE_FOLDER'));
+				return;
+			}
+			const entry = groups.entries().next().value;
+			entry && rl.app.moveMessagesToFolderType(
 				toFolderType,
-				messages.folder,
-				messages,
+				entry[0],
+				entry[1],
 				bDelete
 			);
 		},
@@ -13514,7 +13569,8 @@ body > * {
 			this.hideDeleted = SettingsUserStore.hideDeleted;
 
 			addObservablesTo(this, {
-				focusSearch: false
+				focusSearch: false,
+				simpleSearchScope: ''
 			});
 
 			// append drag and drop
@@ -13525,12 +13581,27 @@ body > * {
 			this.attachmentsActions = ko.observableArray(arrayLength(attachmentsActions) ? attachmentsActions : []);
 
 			addComputablesTo(this, {
+				simpleSearchScopes: () => {
+					translateTrigger();
+					return [
+						{ id: '', name: i18n('SEARCH/SCOPE_CURRENT') },
+						{ id: 'all', name: i18n('SEARCH/SCOPE_ALL') },
+						{ id: 'subtree', name: i18n('SEARCH/SCOPE_SUBTREE_SHORT') }
+					];
+				},
 
 				sortSupported: () => FolderUserStore.hasCapability('SORT') && !MessagelistUserStore.threadUid(),
 
 				messageListSearchDesc: () => {
 					const value = MessagelistUserStore().search;
-					return value ? i18n('MESSAGE_LIST/SEARCH_RESULT_FOR', { SEARCH: value }) : ''
+					if (!value) {
+						return '';
+					}
+					const scope = searchScopeFromValue(value),
+						scopeOption = searchScopeOptions().find(option => option.id === scope);
+					return i18n('MESSAGE_LIST/SEARCH_RESULT_FOR', {
+						SEARCH: simpleSearchDisplayValue(value)
+					}) + (scopeOption ? ' — ' + scopeOption.name : '');
 				},
 
 				messageListPaginator: computedPaginatorHelper(MessagelistUserStore.page, MessagelistUserStore.pageCount),
@@ -13544,7 +13615,7 @@ body > * {
 				},
 
 				inputSearch: {
-					read: MessagelistUserStore.mainSearch,
+					read: () => simpleSearchDisplayValue(MessagelistUserStore.mainSearch()),
 					write: value => sLastSearchValue = value
 				},
 
@@ -13556,14 +13627,30 @@ body > * {
 				listGrouped: () => {
 					let uid = MessagelistUserStore.threadUid(),
 						sort = FolderUserStore.sortMode() || 'DATE';
-					return SettingsUserStore.listGrouped() && (sort.includes('DATE') || sort.includes('FROM')) && !uid;
+					return !!MessagelistUserStore().searchScope
+						|| (SettingsUserStore.listGrouped() && (sort.includes('DATE') || sort.includes('FROM')) && !uid);
 				},
 
 				timeFormat: () => (FolderUserStore.sortMode() || '').includes('FROM') ? 'AUTO' : 'LT',
 
 				groupedList: () => {
 					let list = [], current, sort = FolderUserStore.sortMode() || 'DATE';
-					if (sort.includes('FROM')) {
+					if (MessagelistUserStore().searchScope) {
+						MessagelistUserStore.forEach(msg => {
+							if (!current || msg.folder !== current.id) {
+								const folder = getFolderFromCacheList(msg.folder);
+								current = {
+									id: msg.folder,
+									label: folder ? folder.detailedName() : msg.folder,
+									search: '',
+									title: msg.folder,
+									messages: []
+								};
+								list.push(current);
+							}
+							current.messages.push(msg);
+						});
+					} else if (sort.includes('FROM')) {
 						MessagelistUserStore.forEach(msg => {
 							let email = msg.from[0]?.email;
 							if (!current || email != current.id) {
@@ -13571,6 +13658,7 @@ body > * {
 									id: email,
 									label: msg.from[0]?.toLine(),
 									search: 'from=' + email,
+									title: i18n('GLOBAL/SEARCH'),
 									messages: []
 								};
 								list.push(current);
@@ -13601,6 +13689,7 @@ body > * {
 									id: ymd,
 									label: date,
 									search: 'on=' + dt.getFullYear() + '-' + pad2(1 + dt.getMonth()) + '-' + pad2(dt.getDate()),
+									title: i18n('GLOBAL/SEARCH'),
 									messages: []
 								};
 								list.push(current);
@@ -13643,6 +13732,13 @@ body > * {
 					MessageUserStore.message(null);
 				}
 			});
+
+			const syncSimpleSearch = search => {
+				this.simpleSearchScope(searchScopeFromValue(search));
+				sLastSearchValue = simpleSearchDisplayValue(search);
+			};
+			syncSimpleSearch(MessagelistUserStore.listSearch());
+			MessagelistUserStore.listSearch.subscribe(syncSimpleSearch);
 
 			this.selector.on('MiddleClick', message => populateMessageBody(message, true));
 
@@ -13844,6 +13940,10 @@ body > * {
 
 		moveOrCopy(vm, event, mode) {
 			if (canBeMovedHelper()) {
+				if (1 < MessagelistUserStore.listCheckedOrSelectedUidsByFolder().size) {
+					alert(i18n('MESSAGE_LIST/SELECT_SINGLE_FOLDER'));
+					return;
+				}
 				if (vm && event?.preventDefault) {
 					stopEvent(event);
 				}
@@ -14092,7 +14192,7 @@ body > * {
 
 			addShortcut('enter,open', '', ScopeMessageList, () => {
 				if (formFieldFocused()) {
-					MessagelistUserStore.mainSearch(sLastSearchValue);
+					this.submitSimpleSearch();
 					return false;
 				}
 				if (MessageUserStore.message() && MessagelistUserStore.canSelect()) {
@@ -14223,6 +14323,22 @@ body > * {
 
 		advancedSearchClick() {
 			showScreenPopup(AdvancedSearchPopupView, [MessagelistUserStore.mainSearch()]);
+		}
+
+		submitSimpleSearch() {
+			const current = MessagelistUserStore.listSearch(),
+				currentDisplay = simpleSearchDisplayValue(current),
+				search = sLastSearchValue === currentDisplay ? current : sLastSearchValue;
+			MessagelistUserStore.mainSearch(searchWithScope(search, this.simpleSearchScope()));
+		}
+
+		applySimpleSearchScope(self, event) {
+			const scope = event?.target?.value ?? this.simpleSearchScope(),
+				current = MessagelistUserStore.listSearch();
+			this.simpleSearchScope(scope);
+			if (current && sLastSearchValue === simpleSearchDisplayValue(current)) {
+				MessagelistUserStore.mainSearch(searchWithScope(current, scope));
+			}
 		}
 
 		groupSearch(group) {
@@ -14459,11 +14575,12 @@ body > * {
 
 				messageVisible: () => !MessageUserStore.loading() && !!currentMessage(),
 
-				tagsToHTML: () => currentMessage()?.flags().map(value =>
-						isAllowedKeyword(value)
-						? '<span class="focused msgflag-'+value+'">' + i18n('MESSAGE_TAGS/'+value,0,value) + '</span>'
-						: ''
-					).join(' '),
+				assignedTags: () => (currentMessage()?.flags() || [])
+					.filter(isAllowedKeyword)
+					.map(value => ({
+						css: 'msgflag-' + value.replace(/[^a-z0-9_$-]/gi, '_'),
+						label: i18n('MESSAGE_TAGS/'+value,0,value)
+					})),
 
 				askReadReceipt: () => currentMessage()?.readReceipt
 					&& !(MessagelistUserStore.isDraftFolder() || MessagelistUserStore.isSentFolder())
@@ -15364,6 +15481,7 @@ body > * {
 			['useThreads', 'threadAlgorithm',
 			 // These use addSetting()
 			 'layout', 'messageReadDelay', 'messagesPerPage', 'checkMailInterval',
+			 'messagesPerPageMax', 'messagesPerPageEnforced',
 			 'editorDefaultType', 'editorWysiwyg', 'msgDefaultAction', 'maxBlockquotesLevel',
 			 // These are in addSettings()
 			 'requestReadReceipt', 'requestDsn', 'requireTLS', 'pgpSign', 'pgpEncrypt',
@@ -15380,6 +15498,9 @@ body > * {
 			this.identities = IdentityUserStore;
 
 			this.wysiwygs = WYSIWYGS;
+
+			this.messagesPerPageTrigger = ko.observable(SaveSettingStatus.Idle);
+			this.messagesPerPageError = ko.observable('');
 
 			addComputablesTo(this, {
 				languageFullName: () => convertLangName(this.language()),
@@ -15414,14 +15535,15 @@ body > * {
 						{ id: LayoutSideView, name: i18n('SETTINGS_GENERAL/LAYOUT_VERTICAL_SPLIT') },
 						{ id: LayoutBottomView, name: i18n('SETTINGS_GENERAL/LAYOUT_HORIZONTAL_SPLIT') }
 					];
-				}
+				},
+				messagesPerPageMaxText: () => i18n('SETTINGS_GENERAL/MESSAGE_PER_PAGE_MAX', {COUNT: this.messagesPerPageMax}),
+				messagesPerPageLockedText: () => i18n('SETTINGS_GENERAL/MESSAGE_PER_PAGE_LOCKED')
 			});
 
 			this.addSetting('EditorDefaultType');
 			this.addSetting('editorWysiwyg');
 			this.addSetting('MsgDefaultAction');
 			this.addSetting('MessageReadDelay');
-			this.addSetting('MessagesPerPage');
 			this.addSetting('CheckMailInterval');
 			this.addSetting('Layout');
 			this.addSetting('MaxBlockquotesLevel');
@@ -15465,10 +15587,59 @@ body > * {
 					Remote.saveSetting('threadAlgorithm', value);
 				},
 
+				messagesPerPage: (value => {
+					if (this.messagesPerPageEnforced()) {
+						this.messagesPerPage(pInt(SettingsGet('MessagesPerPage'), 20));
+						return;
+					}
+
+					let max = Math.max(10, pInt(this.messagesPerPageMax, 1000)),
+						submitted = pInt(value, 10),
+						normalized = Math.min(max, Math.max(10, submitted));
+
+					if (submitted > max) {
+						this.messagesPerPageError(i18n('SETTINGS_GENERAL/MESSAGE_PER_PAGE_MAX_ALLOWED', {COUNT: max}));
+						this.messagesPerPage(max);
+						return;
+					}
+
+					if (normalized !== submitted) {
+						this.messagesPerPage(normalized);
+					}
+
+					this.messagesPerPageTrigger(SaveSettingStatus.Saving);
+					Remote.saveSetting('MessagesPerPage', normalized, iError => {
+						this.messagesPerPageTrigger(iError ? SaveSettingStatus.Failed : SaveSettingStatus.Success);
+						setTimeout(() => this.messagesPerPageTrigger(SaveSettingStatus.Idle), 1000);
+					});
+				}).debounce(999),
+
 				checkMailInterval: () => {
 					setRefreshFoldersInterval(SettingsUserStore.checkMailInterval());
 				}
 			});
+		}
+
+		validateMessagesPerPageInput(viewModel, event) {
+			if (this.messagesPerPageEnforced()) {
+				return false;
+			}
+
+			setTimeout(() => {
+				let input = event?.target,
+					max = Math.max(10, pInt(this.messagesPerPageMax, 1000)),
+					submitted = pInt(input?.value, 10);
+
+				if (submitted > max) {
+					this.messagesPerPageError(i18n('SETTINGS_GENERAL/MESSAGE_PER_PAGE_MAX_ALLOWED', {COUNT: max}));
+					input.value = max;
+					this.messagesPerPage(max);
+				} else {
+					this.messagesPerPageError('');
+				}
+			});
+
+			return true;
 		}
 
 		editMainIdentity() {
@@ -15480,7 +15651,7 @@ body > * {
 		}
 
 		testSystemNotification() {
-			NotificationUserStore.display('SnappyMail', 'Test notification');
+			NotificationUserStore.display('NextSnapMail', 'Test notification');
 		}
 
 		selectLanguage() {
@@ -15492,7 +15663,7 @@ body > * {
 			navigator.registerProtocolHandler(
 				'mailto',
 				`${location.protocol}//${location.host}${location.pathname}?mailto&to=%s`,
-				(SettingsGet('title') || 'SnappyMail')
+				(SettingsGet('title') || 'NextSnapMail')
 			);
 			alert(i18n('GLOBAL/DONE'));
 			this.mailto(0);
@@ -15504,6 +15675,7 @@ body > * {
 			this.contactsAutosave = ko.observable(!!SettingsGet('ContactsAutosave'));
 
 			this.allowContactsSync = ContactUserStore.allowSync;
+			this.contactsSyncReadOnly = ContactUserStore.syncReadOnly;
 			this.syncMode = ContactUserStore.syncMode;
 			this.syncUrl = ContactUserStore.syncUrl;
 			this.syncUser = ContactUserStore.syncUser;
@@ -15532,14 +15704,16 @@ body > * {
 				Remote.saveSettings(null, { ContactsAutosave: value })
 			);
 
-			this.saveTrigger.subscribe(() =>
-				Remote.request('SaveContactsSyncData', null, {
-					Mode: ContactUserStore.syncMode(),
-					Url: ContactUserStore.syncUrl(),
-					User: ContactUserStore.syncUser(),
-					Password: ContactUserStore.syncPass()
-				})
-			);
+			this.saveTrigger.subscribe(() => {
+				if (!ContactUserStore.syncReadOnly()) {
+					Remote.request('SaveContactsSyncData', null, {
+						Mode: ContactUserStore.syncMode(),
+						Url: ContactUserStore.syncUrl(),
+						User: ContactUserStore.syncUser(),
+						Password: ContactUserStore.syncPass()
+					});
+				}
+			});
 		}
 	}
 
@@ -15644,7 +15818,9 @@ body > * {
 				serverErrorDesc: ''
 			});
 
-			rl.loadScript(SettingsGet('StaticLibsJs').replace('/libs.', '/sieve.')).then(() => {
+			const sieveScriptUrl = SettingsGet('StaticLibsJs').replace('/libs.', '/sieve.'),
+				sieveScriptVersion = 'nextsnapmail-0.1.15-independent-scripts';
+			rl.loadScript(sieveScriptUrl + (sieveScriptUrl.includes('?') ? '&' : '?') + 'v=' + sieveScriptVersion).then(() => {
 				const Sieve = window.Sieve;
 				Sieve.folderList = FolderUserStore.folderList;
 				Sieve.serverError.subscribe(value => this.serverError(value));
@@ -15655,6 +15831,37 @@ body > * {
 			}).catch(e => console.error(e));
 
 			this.hasActive = koComputable(() => this.scripts().filter(script=>script.active()).length);
+			this.managedScripts = koComputable(() => this.scripts().filter(script =>
+				script && 'function' === typeof script.name && (script.name() || '').trim()
+					&& 'function' === typeof script.allowFilters && script.allowFilters()
+			));
+			this.advancedScripts = koComputable(() => this.scripts().filter(script =>
+				script && 'function' === typeof script.name && (script.name() || '').trim()
+					&& 'function' === typeof script.allowFilters && !script.allowFilters()
+			));
+			this.legacyScript = koComputable(() =>
+				this.managedScripts().find(script => 'rainloop.user' === script.name()) || null
+			);
+			const migrationFallback = () => {
+				const language = (LanguageStore.language() || doc.documentElement.lang || '').toLowerCase();
+				return language.startsWith('de')
+					? {
+						description: 'Ein altes RainLoop-Filterskript wurde erkannt. Die Filter werden mit nextsnapmail.user zusammengeführt und rainloop.user wird anschließend entfernt.',
+						button: 'RainLoop-Filter jetzt übernehmen'
+					}
+					: {
+						description: 'A legacy RainLoop filter script was detected. Its filters will be merged into nextsnapmail.user and rainloop.user will then be removed.',
+						button: 'Migrate RainLoop filters now'
+					};
+			};
+			this.legacyMigrationDescription = koComputable(() => {
+				LanguageStore.language();
+				return i18n('SETTINGS_FILTERS/LEGACY_SCRIPT_FOUND', null, migrationFallback().description);
+			});
+			this.legacyMigrationButton = koComputable(() => {
+				LanguageStore.language();
+				return i18n('SETTINGS_FILTERS/BUTTON_MIGRATE_LEGACY', null, migrationFallback().button);
+			});
 
 			this.scriptForDeletion = ko.observable(null).askDeleteHelper();
 		}
@@ -15677,6 +15884,16 @@ body > * {
 
 		deleteScript(script) {
 			window.Sieve.deleteScript(script);
+		}
+
+		migrateLegacyScript() {
+			const script = this.legacyScript();
+			script && window.Sieve.migrateLegacyScript(script);
+		}
+
+		scriptDisplayName(script) {
+			LanguageStore.language();
+			return i18n('SETTINGS_FILTERS/SIMPLE', null, 'Simple') + ' (' + script.name() + ')';
 		}
 
 		disableScripts() {

@@ -17,7 +17,7 @@ class Actions
 
 	use \MailSo\Log\Inherit;
 
-	const AUTH_MAILTO_TOKEN_KEY = 'smmailtoauth';
+	const AUTH_MAILTO_TOKEN_KEY = 'nsmmailtoauth';
 
 	/**
 	 * This 30 days cookie contains decrypt data,
@@ -25,19 +25,19 @@ class Actions
 	 * /_data_/.../storage/DOMAIN/LOCAL/.sign_me/*
 	 * Gets refreshed on each login
 	 */
-	const AUTH_SIGN_ME_TOKEN_KEY = 'smremember';
+	const AUTH_SIGN_ME_TOKEN_KEY = 'nsmremember';
 
 	/**
 	 * This session cookie contains a \RainLoop\Model\Account
 	 * Value is Base64 EncryptToJSON
 	 */
-	const AUTH_SPEC_TOKEN_KEY = 'smaccount';
+	const AUTH_SPEC_TOKEN_KEY = 'nsmaccount';
 
 	/**
 	 * This session cookie optionally contains a \RainLoop\Model\AdditionalAccount
 	 * Value is Base64 EncryptToJSON
 	 */
-	const AUTH_ADDITIONAL_TOKEN_KEY = 'smadditional';
+	const AUTH_ADDITIONAL_TOKEN_KEY = 'nsmadditional';
 
 	const APP_DUMMY = '********';
 
@@ -125,9 +125,8 @@ class Actions
 			} else if ('stderr' === $sLogFileName) {
 				$oDriver = new \MailSo\Log\Drivers\StderrStream();
 			} else {
-				$sLogFileFullPath = \trim($this->oConfig->Get('logs', 'path', '')) ?: \APP_PRIVATE_DATA . 'logs';
-				\is_dir($sLogFileFullPath) || \mkdir($sLogFileFullPath, 0700, true);
-				$oDriver = new \MailSo\Log\Drivers\File($sLogFileFullPath . '/' . $this->compileLogFileName($sLogFileName));
+				$sPath = $this->privateLogPath($sLogFileName);
+				$oDriver = null === $sPath ? new \MailSo\Log\Drivers\StderrStream() : new \MailSo\Log\Drivers\File($sPath);
 			}
 			$this->oLogger->append($oDriver
 				->SetTimeZone($this->oConfig->Get('logs', 'time_zone', 'UTC'))
@@ -377,6 +376,37 @@ class Actions
 		return $sFileName;
 	}
 
+	private function privateLogPath(string $fileName): ?string
+	{
+		$base = \realpath(APP_PRIVATE_DATA);
+		if (false === $base) {
+			return null;
+		}
+		$name = $this->compileLogFileName($fileName);
+		if (!\preg_match('#\A(fail2ban/)?[a-zA-Z0-9_\-][a-zA-Z0-9_@+=.!()\[\]\-]{0,180}\.(?:log|txt)\z#i', $name)) {
+			return null;
+		}
+		$dir = $base . DIRECTORY_SEPARATOR . 'logs';
+		$dirs = [$dir];
+		if (\str_starts_with($name, 'fail2ban/')) {
+			$dir .= DIRECTORY_SEPARATOR . 'fail2ban';
+			$dirs[] = $dir;
+		}
+		foreach ($dirs as $candidate) {
+			if (\is_link($candidate)
+			 || (!\is_dir($candidate) && !@\mkdir($candidate, 0700) && !\is_dir($candidate))
+			 || \realpath($candidate) !== $candidate) {
+				return null;
+			}
+		}
+		$path = $dir . DIRECTORY_SEPARATOR . \basename($name);
+		if (\is_link($path) || (\file_exists($path) &&
+			(!\is_file($path) || 1 !== (int) (@\lstat($path)['nlink'] ?? 0)))) {
+			return null;
+		}
+		return $path;
+	}
+
 	/**
 	 * @throws \RainLoop\Exceptions\ClientException
 	 */
@@ -528,12 +558,10 @@ class Actions
 				if ($this->oConfig->Get('logs', 'auth_logging', false)) {
 //					$this->oLoggerAuth->SetLevel(\LOG_WARNING);
 
-					$sAuthLogFileFullPath = (\trim($this->oConfig->Get('logs', 'path', '') ?: \APP_PRIVATE_DATA . 'logs'))
-						. '/' . $this->compileLogFileName($this->oConfig->Get('logs', 'auth_logging_filename', ''));
-					$sLogFileDir = \dirname($sAuthLogFileFullPath);
-					\is_dir($sLogFileDir) || \mkdir($sLogFileDir, 0755, true);
+					$sPath = $this->privateLogPath($this->oConfig->Get('logs', 'auth_logging_filename', ''));
+					$driver = null === $sPath ? new \MailSo\Log\Drivers\StderrStream() : new \MailSo\Log\Drivers\File($sPath);
 					$this->oLoggerAuth->append(
-						(new \MailSo\Log\Drivers\File($sAuthLogFileFullPath))
+						$driver
 							->DisableTimePrefix()
 							->DisableGuidPrefix()
 							->DisableTypedPrefix()
@@ -559,11 +587,13 @@ class Actions
 
 		$aResult = array(
 			'Auth' => false,
-			'title' => $oConfig->Get('webmail', 'title', 'SnappyMail Webmail'),
-			'loadingDescription' => $oConfig->Get('webmail', 'loading_description', 'SnappyMail'),
+			'title' => $oConfig->Get('webmail', 'title', 'NextSnapMail Webmail'),
+			'loadingDescription' => $oConfig->Get('webmail', 'loading_description', 'NextSnapMail'),
 			'Plugins' => array(),
 			'System' => array(
 				'version' => APP_VERSION,
+				'nextsnapmailVersion' => defined('NEXTSNAPMAIL_VERSION') ? NEXTSNAPMAIL_VERSION : '',
+				'snappymailBaseVersion' => defined('SNAPPYMAIL_BASE_VERSION') ? SNAPPYMAIL_BASE_VERSION : APP_VERSION,
 				'token' => Utils::GetCsrfToken(),
 				'languages' => \SnappyMail\L10n::getLanguages(false),
 				'webPath' => \RainLoop\Utils::WebPath(),
@@ -594,6 +624,8 @@ class Actions
 						'simpleAttachmentsList' => false,
 						'listGrouped' => $oConfig->Get('defaults', 'mail_list_grouped', false),
 						'MessagesPerPage' => \max(10, \intval($oConfig->Get('webmail', 'messages_per_page', 25)) ?: 25),
+						'MessagesPerPageMax' => \max(10, \intval($oConfig->Get('webmail', 'messages_per_page_max', 1000)) ?: 1000),
+						'MessagesPerPageEnforced' => (bool) $oConfig->Get('webmail', 'messages_per_page_enforced', false),
 						'messageNewWindow' => false,
 						'markdown' => false,
 						'messageReadAuto' => true, // (bool) $oConfig->Get('webmail', 'message_read_auto', true),
@@ -638,6 +670,7 @@ class Actions
 						'Url' => '',
 						'User' => ''
 					];
+					$aData['ReadOnly'] = $oAccount instanceof Model\AdditionalAccount;
 					$aData['Password'] = empty($aData['Password']) ? '' : static::APP_DUMMY;
 					$aData['Interval'] = \max(20, \min(320, (int) $oConfig->Get('contacts', 'sync_interval', 20)));
 					unset($aData['PasswordHMAC']);
@@ -664,9 +697,10 @@ class Actions
 */
 					$aResult['hourCycle'] = $oSettings->GetConf('hourCycle', '');
 
-					if (!$oSettings->GetConf('MessagesPerPage')) {
-						$oSettings->SetConf('MessagesPerPage', $oSettings->GetConf('MPP', $aResult['MessagesPerPage']));
-					}
+					$iMessagesPerPageDefault = \max(10, (int) $aResult['MessagesPerPage']);
+					$iMessagesPerPageMax = \max(10, (int) $aResult['MessagesPerPageMax']);
+					$iMessagesPerPageDefault = \min($iMessagesPerPageMax, $iMessagesPerPageDefault);
+					$bMessagesPerPageEnforced = (bool) $aResult['MessagesPerPageEnforced'];
 
 					$aResult['EditorDefaultType'] = \str_replace('Forced', '', $oSettings->GetConf('EditorDefaultType', $aResult['EditorDefaultType']));
 					$aResult['editorWysiwyg'] = $oSettings->GetConf('editorWysiwyg', $aResult['editorWysiwyg']);
@@ -690,7 +724,10 @@ class Actions
 					$aResult['simpleAttachmentsList'] = (bool)$oSettings->GetConf('simpleAttachmentsList', $aResult['simpleAttachmentsList']);
 					$aResult['listGrouped'] = (bool)$oSettings->GetConf('listGrouped', $aResult['listGrouped']);
 					$aResult['ContactsAutosave'] = (bool)$oSettings->GetConf('ContactsAutosave', $aResult['ContactsAutosave']);
-					$aResult['MessagesPerPage'] = \max(10, \intval($oSettings->GetConf('MessagesPerPage', $aResult['MessagesPerPage']) ?: $aResult['MessagesPerPage']));
+					$iMessagesPerPageUser = \intval($oSettings->GetConf('MessagesPerPage', $oSettings->GetConf('MPP', 0)));
+					$aResult['MessagesPerPage'] = $bMessagesPerPageEnforced || !$iMessagesPerPageUser
+						? $iMessagesPerPageDefault
+						: \min($iMessagesPerPageMax, \max(10, $iMessagesPerPageUser));
 					$aResult['messageNewWindow'] = (bool)$oSettings->GetConf('messageNewWindow', $aResult['messageNewWindow']);
 					$aResult['markdown'] = (bool)$oSettings->GetConf('markdown', $aResult['markdown']);
 					$aResult['messageReadAuto'] = (int)$oSettings->GetConf('messageReadAuto', $aResult['messageReadAuto']);
@@ -777,8 +814,14 @@ class Actions
 		$bAppJsDebug = $this->oConfig->Get('debug', 'javascript', false)
 			|| $this->oConfig->Get('debug', 'enable', false);
 
-		$aResult['StaticLibsJs'] = Utils::WebStaticPath('js/' . ($bAppJsDebug ? '' : 'min/') .
-			'libs' . ($bAppJsDebug ? '' : '.min') . '.js');
+		$sStaticJsPath = 'js/' . ($bAppJsDebug ? '' : 'min/');
+		$sStaticLibsJs = $sStaticJsPath . 'libs' . ($bAppJsDebug ? '' : '.min') . '.js';
+		$sStaticAppJs = $sStaticJsPath . ($bAdmin ? 'admin' : 'app') . ($bAppJsDebug ? '' : '.min') . '.js';
+		$iStaticJsVersion = \max(
+			\filemtime(APP_VERSION_ROOT_PATH . 'static/' . $sStaticLibsJs) ?: 0,
+			\filemtime(APP_VERSION_ROOT_PATH . 'static/' . $sStaticAppJs) ?: 0
+		);
+		$aResult['StaticLibsJs'] = Utils::WebStaticPath($sStaticLibsJs) . '?v=' . $iStaticJsVersion;
 
 		$this->oPlugins->InitAppData($bAdmin, $aResult, $oAccount);
 
