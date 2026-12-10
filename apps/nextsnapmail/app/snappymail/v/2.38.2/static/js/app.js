@@ -1740,14 +1740,24 @@
 			return url;
 		},
 
-		cleanCSS = source =>
-			source.trim()
-				.replace(/;\s*-[^;]+/g, '')
-				.replace(/^\s*-[^;]+(;|$)/g, '')
-				.replace(/white-space[^;]+/g, '')
-				// Drop Microsoft Office style properties
-	//			.replace(/mso-[^:;]+:[^;]+/gi, '')
-		,
+		// Rebuild declarations from inert CSSOM. Do not retain URL-capable
+		// properties, custom properties, or unrecognized CSS functions.
+		safeMailStyle = /^(?:color|background-color|font(?:-(?:family|size|style|weight|variant))?|line-height|text-(?:align|decoration(?:-line|-style|-color)?|indent|transform)|letter-spacing|word-spacing|word-break|overflow-wrap|white-space|vertical-align|width|height|(?:min|max)-(?:width|height)|(?:margin|padding)(?:-(?:top|right|bottom|left))?|border(?:-(?:top|right|bottom|left|color|style|width|radius|collapse|spacing)(?:-(?:color|style|width))?)?|display|visibility|table-layout|list-style-type|direction|opacity)$/,
+		cleanCSS = source => {
+			const input = createElement('span').style,
+				output = createElement('span').style;
+			input.cssText = source;
+			for (const property of Array.from(input)) {
+				if (safeMailStyle.test(property)) {
+					const value = input.getPropertyValue(property);
+					if (/^[\p{L}\p{N}\s#%,.+\-"'()]+$/u.test(value)
+					 && !/[()]/.test(value.replace(/(?:rgba?|hsla?)\([\d\s.,%+-]+\)/gi, ''))) {
+						output.setProperty(property, value, input.getPropertyPriority(property));
+					}
+				}
+			}
+			return output.cssText;
+		},
 
 		/*
 			Parses given css string, and returns css object
@@ -1810,7 +1820,7 @@
 						.split(/\s+/g).map(item => item.replace(/^(:root|html)$/, '')).join(' ').trim();
 
 					// determine the type
-					if (selector.includes('@media')) {
+					if (/^@media\s+[\w\s().:,/%-]+$/i.test(selector)) {
 						// we have a media query
 						css.push({
 							selector: selector,
@@ -1888,7 +1898,7 @@
 					// hr
 					'noshade',
 					// img
-					'hspace', 'sizes', 'srcset', 'vspace',
+					'hspace', 'vspace',
 					// meter
 					'low', 'high', 'optimum', 'value',
 					// ol
@@ -2068,7 +2078,8 @@
 	//			} else
 				if ('A' === name) {
 					value = oElement.href;
-					if (!/^([a-z]+):/i.test(value)) {
+					const safeLink = /^(?:https?|mailto|tel):/i;
+					if (!safeLink.test(value) || !safeLink.test(stripTracking(value))) {
 						setAttribute('data-x-href-broken', value);
 						delAttribute('href');
 					} else {
@@ -2078,7 +2089,7 @@
 							setAttribute('data-x-href-tracking', value);
 						}
 						setAttribute('target', '_blank');
-	//					setAttribute('rel', 'external nofollow noopener noreferrer');
+						setAttribute('rel', 'noopener noreferrer');
 					}
 					setAttribute('tabindex', '-1');
 					aColor && !oElement.style.color && (oElement.style.color = aColor);
@@ -2166,9 +2177,7 @@
 					}
 				}
 
-				if (hasAttribute('background')) {
-					oStyle.backgroundImage = 'url("' + delAttribute('background') + '")';
-				}
+				delAttribute('background');
 
 				if (hasAttribute('bgcolor')) {
 					oStyle.backgroundColor = delAttribute('bgcolor');
@@ -2188,44 +2197,6 @@
 					oStyle.removeProperty('cursor');
 					oStyle.removeProperty('min-width');
 
-					const
-						urls_remote = [], // 'data-x-style-url'
-						urls_broken = []; // 'data-x-broken-style-src'
-					['backgroundImage', 'listStyleImage', 'content'].forEach(property => {
-						if (oStyle[property]) {
-							let value = oStyle[property],
-								found = value.match(/url\s*\(([^)]+)\)/i);
-							if (found) {
-								oStyle[property] = null;
-								found = found[1].replace(/^["'\s]+|["'\s]+$/g, '');
-								let lowerUrl = found.toLowerCase();
-								if (lowerUrl.startsWith('cid:')) {
-									const attachment = findAttachmentByCid(found);
-									if (attachment?.linkPreview && name) {
-										oStyle[property] = "url('" + attachment.linkPreview() + "')";
-										attachment.isInline(true);
-										attachment.isLinked(true);
-									}
-								} else if (httpre.test(lowerUrl)) {
-									result.hasExternals = true;
-									urls_remote.push([property, found]);
-								} else if (lowerUrl.startsWith('data:image/')) {
-									oStyle[property] = value;
-								} else {
-									urls_broken.push([property, found]);
-								}
-							}
-						}
-					});
-	//				oStyle.removeProperty('background-image');
-	//				oStyle.removeProperty('list-style-image');
-
-					if (urls_remote.length) {
-						setAttribute('data-x-style-url', JSON.stringify(urls_remote));
-					}
-					if (urls_broken.length) {
-						setAttribute('data-x-style-broken-urls', JSON.stringify(urls_broken));
-					}
 	/*
 					// https://github.com/the-djmaze/snappymail/issues/1082
 					if (11 > pInt(oStyle.fontSize)) {
@@ -2241,8 +2212,8 @@
 						oStyle.removeProperty('color');
 					}
 
-					oStyle.cssText && (oStyle.cssText = cleanCSS(oStyle.cssText));
 				}
+				oStyle.cssText && (oStyle.cssText = cleanCSS(oStyle.cssText));
 			});
 
 			isMsg && blockquoteSwitcher();
@@ -6497,6 +6468,13 @@ body > * {
 		 */
 		revivePropertiesFromJson(json) {
 			if (super.revivePropertiesFromJson(json)) {
+				// Ignore results from older cache entries as well.
+				this.spf = [];
+				this.dkim = [];
+				this.dmarc = [];
+				if (isArray(this.from)) {
+					this.from.forEach(sender => { if (sender) sender.dkimStatus = 'none'; });
+				}
 	//			this.foundCIDs = isArray(json.FoundCIDs) ? json.FoundCIDs : [];
 	//			this.attachments(AttachmentCollectionModel.reviveFromJson(json.attachments, this.foundCIDs));
 	//			this.headers(MimeHeaderCollectionModel.reviveFromJson(json.headers));
@@ -6773,14 +6751,6 @@ body > * {
 					if (isValid(src)) {
 						node.src = useProxy ? proxy(src) : src;
 					}
-				});
-
-				body.querySelectorAll('[data-x-style-url]').forEach(node => {
-					JSON.parse(node.dataset.xStyleUrl).forEach(data => {
-						if (isValid(data[1])) {
-							node.style[data[0]] = "url('" + (useProxy ? proxy(data[1]) : data[1]) + "')";
-						}
-					});
 				});
 
 				this.hasImages(hasImages);
@@ -8172,11 +8142,16 @@ body > * {
 		 * @returns {FolderCollectionModel}
 		 */
 		static reviveFromJson(object) {
-			const expandedFolders = get(ClientSideKeyNameExpandedFolders);
+			const expandedFolders = get(ClientSideKeyNameExpandedFolders),
+				resolvedFolders = object?.systemFolders;
 
-			forEachObjectEntry(SystemFolders, (key, value) =>
-				value || (SystemFolders[key] = SettingsGet(key+'Folder'))
-			);
+			forEachObjectEntry(SystemFolders, (role) => {
+				const setting = role + 'Folder';
+				if (resolvedFolders && role !== 'Inbox') {
+					Settings.set(setting, resolvedFolders[role.toLowerCase()] || '');
+				}
+				SystemFolders[role] = SettingsGet(setting) || '';
+			});
 
 			const result = super.reviveFromJson(object, oFolder => {
 				let oCacheFolder = getFolderFromCacheList(oFolder.fullName);
@@ -8242,9 +8217,9 @@ body > * {
 					}
 				}
 	*/
-				if (role) {
+				if (role && (role === 'inbox' || !resolvedFolders)) {
 					role = role[0].toUpperCase() + role.slice(1);
-					SystemFolders[role] || (SystemFolders[role] = oFolder.fullName);
+					if (Object.hasOwn(SystemFolders, role) && !SystemFolders[role]) SystemFolders[role] = oFolder.fullName;
 				}
 
 				oCacheFolder.type(FolderType[getKeyByValue(SystemFolders, oFolder.fullName)] || 0);
@@ -8257,7 +8232,7 @@ body > * {
 			});
 
 			result.CountRec = result.length;
-			setFolderInboxName(SystemFolders.Inbox);
+			setFolderInboxName(SystemFolders.Inbox || 'INBOX');
 
 			let i = result.length;
 			if (i) {
@@ -8311,17 +8286,6 @@ body > * {
 
 		storeIt() {
 			FolderUserStore.displaySpecSetting(Settings.app('folderSpecLimit') < this.CountRec);
-
-			if (!(
-					SettingsGet('SentFolder') +
-					SettingsGet('DraftsFolder') +
-					SettingsGet('JunkFolder') +
-					SettingsGet('TrashFolder') +
-					SettingsGet('ArchiveFolder')
-				)
-			) {
-				FolderUserStore.saveSystemFolders(SystemFolders);
-			}
 
 			FolderUserStore.folderList(this);
 
@@ -13357,7 +13321,7 @@ body > * {
 				dangerDescHtml: () => {
 	//				const folder = this.folder();
 	//				return i18n('POPUPS_CLEAR_FOLDER/DANGER_DESC_HTML_1', { FOLDER: folder.fullName.replace(folder.delimiter, ' / ') });
-					return i18n('POPUPS_CLEAR_FOLDER/DANGER_DESC_HTML_1', { FOLDER: this.folder()?.localName() });
+					return i18n('POPUPS_CLEAR_FOLDER/DANGER_DESC_HTML_1', { FOLDER: encodeHtml(this.folder()?.localName() ?? '') });
 				}
 			});
 
@@ -14675,11 +14639,12 @@ body > * {
 
 				messageVisible: () => !MessageUserStore.loading() && !!currentMessage(),
 
-				tagsToHTML: () => currentMessage()?.flags().map(value =>
-						isAllowedKeyword(value)
-						? '<span class="focused msgflag-'+value+'">' + i18n('MESSAGE_TAGS/'+value,0,value) + '</span>'
-						: ''
-					).join(' '),
+				assignedTags: () => (currentMessage()?.flags() || [])
+					.filter(isAllowedKeyword)
+					.map(value => ({
+						css: 'msgflag-' + value.replace(/[^a-z0-9_$-]/gi, '_'),
+						label: i18n('MESSAGE_TAGS/'+value,0,value)
+					})),
 
 				askReadReceipt: () => currentMessage()?.readReceipt
 					&& !(MessagelistUserStore.isDraftFolder() || MessagelistUserStore.isSentFolder())

@@ -1,5 +1,31 @@
 # Releases
 
+## 1.10.46.4 — 2026-11-26
+
+- Click a link in the visual composer to edit its URL. Ctrl-click or
+  Command-click opens an HTTP or HTTPS link in a new tab. URL edits preserve
+  the link's text and formatting and can be undone in either Squire editor.
+
+## 1.10.46.3 — 2026-11-23
+
+- Keep the selected message and its reading position stable when the history
+  arrives. The conversation control opens chronological cards below the body
+  and gives explicit access to the latest message.
+- Create cards on demand and poll Inbox conversations while the history is
+  open. Improve the contrast of conversation actions in the dark theme.
+
+## 1.10.46.2 — 2026-11-23
+
+- Save unassigned system folders per account when IMAP advertises a unique,
+  selectable personal destination. Draft saving, the Feed and the folder list
+  use the confirmed assignments. Keep explicit folder choices and disabled roles.
+
+## 1.10.46.1 — 2026-11-23
+
+- Backport the progressive conversation reader to 1.10.46. The selected message
+  appears when the native body is ready, and late history preserves the reader's
+  place. The latest reply remains one click away if the reader has interacted.
+
 ## 1.10.46 — 2026-11-19
 
 - Move messages to the unique personal Trash advertised by IMAP when the source

@@ -1,11 +1,11 @@
 {
   "schema": 1,
-  "updated": "2026-11-10T18:30:00Z",
+  "updated": "2026-12-10T20:07:20Z",
   "components": {
     "nextsnapmail": {
       "repository": "https://github.com/oe79/NextSnapMail.git",
       "branch": "master",
-      "commit": "f1625b9f6240fcaf992592c58dcfc06cb4ccf373",
+      "commit": "f4db5efa05afb50e4efe7a9b4102d66140db98f0",
       "path": "apps/nextsnapmail"
     },
     "pied-web-import": {

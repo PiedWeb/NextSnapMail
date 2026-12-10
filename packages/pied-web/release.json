@@ -1,8 +1,8 @@
 {
-  "version": "1.10.46",
+  "version": "1.10.46.4",
   "tested": {
     "nextcloud": "35.0.2",
-    "nextsnapmail": "0.1.17",
+    "nextsnapmail": "0.1.18",
     "snappymail": "2.38.2"
   },
   "files": {
@@ -25,8 +25,8 @@
     "plugin/pied-web-ux/composer-icons.js": "753d6dabf52c9bd6fe9c8675eba0e267d1c2eb84c4a4b2ebf38104b0b46307e0",
     "plugin/pied-web-ux/composer-icons.json": "9b85eebbf3dd70b3c610e1dda95e357adb77b1f84ce489b32c1876753fddc776",
     "plugin/pied-web-ux/composer-images.js": "55e059249728bcdf62057377da79a9caf7f3d7183850ccfa80bcb06678874861",
-    "plugin/pied-web-ux/composer-toolbar.js": "0f98aa33f739fa31955ed64e675d64d374165712cde057de332f67c5db0b5dec",
-    "plugin/pied-web-ux/conversation-thread.js": "d497cc5b915a0628bf162c7549241c91b4d978206a45fe2037cc4b4375246649",
+    "plugin/pied-web-ux/composer-toolbar.js": "c111747264eb703db43e8a56e1057c5c12ab47838e7c66dacd38410afa23fab4",
+    "plugin/pied-web-ux/conversation-thread.js": "7f7c833b918b8ea6042edd1b9c56dcf493b5c5a5ad1cb954b8db711b077fa630",
     "plugin/pied-web-ux/feed-workspace.js": "3f4d80838d3d62147f1368ad14d5168fecbf7d8e5a2cb10a9702b38d4528eef2",
     "plugin/pied-web-ux/feed.js": "47a8260c83260d04d78cdc11e81d14a07dc241b1604207a3fa1b1e422555cc50",
     "plugin/pied-web-ux/filtered-selection.js": "7963720949b0546cd6b8f22cdb272e1753895a48c569f5110bf948db58cb52b8",
@@ -36,8 +36,8 @@
     "plugin/pied-web-ux/image-tools.js": "e544a882f29a564f66a7850e9c84c1e924906b626d1de77af4b9d43533055a1b",
     "plugin/pied-web-ux/image-vendor.js": "932300633c9ef37f3327dce92e5f55f370bbbc406357f10babd988bfd95f82bb",
     "plugin/pied-web-ux/inbox-conversations.js": "f136d38aedde33a9b19de14308223830b2afa815fe002f698b1ab789602d0140",
-    "plugin/pied-web-ux/index.php": "acc7d76777425239835adcd2b20c727a1e931fbe0c58ebf12d051e3449a80072",
-    "plugin/pied-web-ux/inline-reply.js": "0c459e8efa15a3b68d9d9b08038fbaa03cce21b4fdae9d65cc96cf83880376f0",
+    "plugin/pied-web-ux/index.php": "de1a6f543c20b862af40d70081feeb13f433d38068c8b9344615fcc5dedeb5cb",
+    "plugin/pied-web-ux/inline-reply.js": "b93438b2bc79448b44261740f5f82cd5ba133e90d30ccdfe3696c0e65aaa08ff",
     "plugin/pied-web-ux/interface-comfort.js": "46055d544496cb8dd82bb50ec48cac52a08e81f50d86665b8554df8b093afa27",
     "plugin/pied-web-ux/keyboard-help.js": "72917a4e0dea702eb59370cfeeae71599fb7384674a9134dbfa5329400e4e3e8",
     "plugin/pied-web-ux/left-panel-state.js": "f3970d887448903d92d53eb700abad0073da0c8e0967cfbe545be4f8f8356ebd",
@@ -71,7 +71,7 @@
     "theme/PiedWeb/snappymail/pied-web-ui-latin-ext.woff2": "38f1483ab1f20c8fa86347c83dc20fff5e68bc198aaf2cd8679b2a4db233403b",
     "theme/PiedWeb/snappymail/pied-web-ui-latin.woff2": "21831cc7940800de3c8a0c0760cd001d110090fc6f0f7c02387ca1256649a56c",
     "theme/PiedWeb/snappymail/preview.png": "907dbecd98e0fe5de36285c02d43d6ecee4df76203d50b9f948d24dce753b1a0",
-    "theme/PiedWeb/snappymail/style.css": "9ac6e09440a9ceba150179feb514364c31152f85f77e23ea0c06e4c5e325bff9"
+    "theme/PiedWeb/snappymail/style.css": "a2699516de087139f2961380b04f90bc9e088f5b8f6560e4d43c5d116f8ada4a"
   },
   "core_patch": {
     "pull_request": "https://github.com/oe79/NextSnapMail/pull/41",
@@ -79,19 +79,21 @@
     "patched_commit": "c13bf1bc45d9d638a50f6fb21c1f4dfd3af0e402",
     "local_changes": [
       "Default SoundNotification to false while preserving explicit user settings",
-      "Persist auto-detected system folders using the native request parameter names"
+      "Persist auto-detected system folders using the native request parameter names",
+      "Persist only unassigned, unambiguous personal IMAP system folders per account"
     ],
     "files": {
-      "app/libraries/RainLoop/Actions.php": "b7aadad698a7f8dce0e9c9e2f08dc0ef89d146502e14b17bb6f95522c8c2daf2",
+      "app/libraries/RainLoop/Actions.php": "dfe86c4ed97938c565ccbe8cd5d27225086b3dd14838adbef4a265a2466d15a8",
       "app/libraries/RainLoop/Actions/Accounts.php": "57b3ddb0eb34afd6a9d0bacfc146c5d6313f36965a2c1d54fe153dab18b29cd9",
-      "app/libraries/RainLoop/Actions/UserAuth.php": "7e19df63637f47bf20d0d72d179f507650ee74c8823a045d4118df7a56f05e78",
-      "app/libraries/RainLoop/Actions/User.php": "bf7bc9e8953212f5d86be8a1d498f785cda54b163a250f005dea16d8e7c93aae",
-      "app/libraries/RainLoop/ServiceActions.php": "d224923aac286432ccf9f9965cdcca3198194fafa0cb7f2406d2538a18b74741",
-      "static/js/app.js": "389494a6af15efa7d110e987feeba2c7be7eb33ef7180d2644b3ce8e276ac259",
+      "app/libraries/RainLoop/Actions/Folders.php": "575e1d873ba450cb56474181ea2fa3b4c4c426a053299f688744ea03c40b82ab",
+      "app/libraries/RainLoop/Actions/User.php": "f6bdfc6d83736d24214a8fb31568065808a38adc3836e0fcc3d7392d0f70449e",
+      "app/libraries/RainLoop/Actions/UserAuth.php": "2bd65337fc6f1dc7ea7f93f9104ed9d5fe8bf683fdf1ec7dd92abd7a1a0422d9",
+      "app/libraries/RainLoop/ServiceActions.php": "2f8ed81c28728aacd98c62104d272372c491dd0fd6f880f3de63792362e4579e",
+      "static/js/app.js": "4700edbff4fe5e7d78660be2969c8fcecda6874da3901b62501d5d6ab51a43ca",
       "static/js/boot.js": "290da0fa53a9745da67bb0abaf8ad36cf948ce0ec382d5cfcd0678846d4dbd90",
-      "static/js/min/app.min.js": "9e644b6579c09e3eb2b573d86e76fb003d658bcd842bd4c110a248a1a65d95a5",
-      "static/js/min/app.min.js.gz": "ed292c6eac56b12dc64128655c0b3457a25a7009edf58de7e716c936e82117d7",
-      "static/js/min/app.min.js.br": "05fc9ffb24e8852dda36525796880abc1269f98c900874da7cecaa4202c419dd",
+      "static/js/min/app.min.js": "43342c175df19eff84383475aca2a81ff869565e699a1851a7a757f770d066cf",
+      "static/js/min/app.min.js.br": "cf73008023aafef61860569619123ccf9649796fd1c0738eeefd3209f670d7cf",
+      "static/js/min/app.min.js.gz": "e244148e206b58949980a159f0eca86108812991a17acbc987b549cf8038e050",
       "static/js/min/boot.min.js": "ff25870af42f2390a54ba86eb668366caff1a3fa20ef5a3f0f3eb4e428225a27"
     }
   }
