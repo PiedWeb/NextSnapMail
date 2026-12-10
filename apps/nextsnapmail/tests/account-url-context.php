@@ -1,6 +1,9 @@
 <?php
 // Run with: php tests/account-url-context.php
 // In-memory account doubles: no credentials, mail server or user data.
+namespace {
+    class OC { public static object $server; }
+}
 namespace RainLoop\Enumerations {
     class Capa { public const ADDITIONAL_ACCOUNTS = 'additional-accounts'; }
 }
@@ -15,8 +18,13 @@ namespace RainLoop {
 namespace SnappyMail {
     class Cookies {
         public static array $values = [];
-        public static function getSecure(string $key) { return static::$values[$key] ?? null; }
-        public static function setSecure(string $key, $value): void { static::$values[$key] = $value; }
+        public static function getSecure(string $name, ?string $key = null) {
+            $cookie = static::$values[$name] ?? null;
+            return $cookie !== null && $cookie['key'] === $key ? $cookie['value'] : null;
+        }
+        public static function setSecure(string $name, $value, ?string $key = null): void {
+            static::$values[$name] = ['key' => $key, 'value' => $value];
+        }
         public static function clear(string $key): void { unset(static::$values[$key]); }
     }
 }
@@ -42,6 +50,9 @@ namespace RainLoop\Model {
     }
 }
 namespace RainLoop {
+    use OCA\NextSnapMail\Util\WebmailSession;
+
+    require __DIR__ . '/../lib/Util/WebmailSession.php';
     require __DIR__ . '/../app/snappymail/v/2.38.2/app/libraries/RainLoop/Actions/UserAuth.php';
 
     class Actions {
@@ -70,8 +81,34 @@ namespace RainLoop {
         ['email' => 'personal@example.test', 'hash' => $personalHash],
         ['email' => 'work@example.test', 'hash' => $workHash],
     ];
+    $session = new class {
+        private array $values = [];
+        public function get(string $name) { return $this->values[$name] ?? null; }
+        public function set(string $name, $value): void { $this->values[$name] = $value; }
+        public function remove(string $name): void { unset($this->values[$name]); }
+    };
+    $userSession = new class {
+        public function getUser(): object {
+            return new class {
+                public function getUID(): string { return 'context-fixture'; }
+            };
+        }
+    };
+    \OC::$server = new class($session, $userSession) {
+        public function __construct(private object $session, private object $userSession) {}
+        public function get(string $type): object {
+            return match ($type) {
+                \OCP\ISession::class => $this->session,
+                \OCP\IUserSession::class => $this->userSession,
+            };
+        }
+    };
     $_COOKIE[Actions::AUTH_ADDITIONAL_TOKEN_KEY] = 'present';
-    \SnappyMail\Cookies::$values[Actions::AUTH_ADDITIONAL_TOKEN_KEY] = $accounts[0];
+    \SnappyMail\Cookies::setSecure(
+        Actions::AUTH_ADDITIONAL_TOKEN_KEY,
+        $accounts[0],
+        WebmailSession::cookieKey(Actions::AUTH_ADDITIONAL_TOKEN_KEY, true)
+    );
 
     $newActions = static function () use ($mainHash, $accounts): Actions {
         $actions = new Actions();
@@ -98,6 +135,11 @@ namespace RainLoop {
     $legacyClient = $newActions();
     $legacyClient->SetAccountContext('0');
     assertSame('personal@example.test', $legacyClient->getAccountFromToken()->Email(), 'Legacy cookie fallback');
+
+    WebmailSession::clear();
+    WebmailSession::cookieKey(Actions::AUTH_ADDITIONAL_TOKEN_KEY, true);
+    $newSession = $newActions();
+    assertSame('main@example.test', $newSession->getAccountFromToken()->Email(), 'Stale linked account does not cross Nextcloud sessions');
 
     $unknown = $newActions();
     $unknown->SetAccountContext(\str_repeat('d', 40));

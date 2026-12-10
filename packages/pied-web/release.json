@@ -2,7 +2,7 @@
   "version": "1.10.46.4",
   "tested": {
     "nextcloud": "35.0.2",
-    "nextsnapmail": "0.1.17",
+    "nextsnapmail": "0.1.18",
     "snappymail": "2.38.2"
   },
   "files": {
@@ -83,17 +83,17 @@
       "Persist only unassigned, unambiguous personal IMAP system folders per account"
     ],
     "files": {
-      "app/libraries/RainLoop/Actions.php": "b7aadad698a7f8dce0e9c9e2f08dc0ef89d146502e14b17bb6f95522c8c2daf2",
+      "app/libraries/RainLoop/Actions.php": "dfe86c4ed97938c565ccbe8cd5d27225086b3dd14838adbef4a265a2466d15a8",
       "app/libraries/RainLoop/Actions/Accounts.php": "57b3ddb0eb34afd6a9d0bacfc146c5d6313f36965a2c1d54fe153dab18b29cd9",
       "app/libraries/RainLoop/Actions/Folders.php": "575e1d873ba450cb56474181ea2fa3b4c4c426a053299f688744ea03c40b82ab",
-      "app/libraries/RainLoop/Actions/User.php": "bf7bc9e8953212f5d86be8a1d498f785cda54b163a250f005dea16d8e7c93aae",
-      "app/libraries/RainLoop/Actions/UserAuth.php": "7e19df63637f47bf20d0d72d179f507650ee74c8823a045d4118df7a56f05e78",
-      "app/libraries/RainLoop/ServiceActions.php": "d224923aac286432ccf9f9965cdcca3198194fafa0cb7f2406d2538a18b74741",
-      "static/js/app.js": "6d412d8b24b69a662e453f3568102eb00191e98b531acce8b0630315830b8a44",
+      "app/libraries/RainLoop/Actions/User.php": "f6bdfc6d83736d24214a8fb31568065808a38adc3836e0fcc3d7392d0f70449e",
+      "app/libraries/RainLoop/Actions/UserAuth.php": "2bd65337fc6f1dc7ea7f93f9104ed9d5fe8bf683fdf1ec7dd92abd7a1a0422d9",
+      "app/libraries/RainLoop/ServiceActions.php": "2f8ed81c28728aacd98c62104d272372c491dd0fd6f880f3de63792362e4579e",
+      "static/js/app.js": "4700edbff4fe5e7d78660be2969c8fcecda6874da3901b62501d5d6ab51a43ca",
       "static/js/boot.js": "290da0fa53a9745da67bb0abaf8ad36cf948ce0ec382d5cfcd0678846d4dbd90",
-      "static/js/min/app.min.js": "15db93324118e507f0c5c5a4bd369502407cab483a64e72112c95854b6025565",
-      "static/js/min/app.min.js.br": "57df7361ba4db6d3ce463d47695ac4f06d87ba6d96a6b01b478ac34f4c4b4bf6",
-      "static/js/min/app.min.js.gz": "d1befadc1a94dfb04ffdb9e7af2d2b2925155055fbea8b412e3c9bbc5941aad9",
+      "static/js/min/app.min.js": "43342c175df19eff84383475aca2a81ff869565e699a1851a7a757f770d066cf",
+      "static/js/min/app.min.js.br": "cf73008023aafef61860569619123ccf9649796fd1c0738eeefd3209f670d7cf",
+      "static/js/min/app.min.js.gz": "e244148e206b58949980a159f0eca86108812991a17acbc987b549cf8038e050",
       "static/js/min/boot.min.js": "ff25870af42f2390a54ba86eb668366caff1a3fa20ef5a3f0f3eb4e428225a27"
     }
   }
