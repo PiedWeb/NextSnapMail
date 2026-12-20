@@ -24,23 +24,60 @@
             'Check the Trash folder in Settings → Folders → System folders.'),
         busy:t('Une opération est déjà en cours. Patientez avant de recommencer.','An operation is already running. Wait before trying again.')
     })[error?.message] || t('Opération interrompue. Vérifiez la liste avant de recommencer.','Operation interrupted. Check the list before trying again.');
-    const stageRows = rows => {
+    const mobileList = matchMedia('(max-width:799px), (pointer:coarse)');
+    const reducedMotion = matchMedia('(prefers-reduced-motion:reduce)');
+    const stagedRows = new WeakMap();
+    const stageRows = (rows, trash = false) => {
         const focus = document.activeElement, staged = [...new Set(rows)].filter(row => row instanceof Element
-            && row.isConnected && !row.classList.contains('pw-row-pending')).map(row => ({
-                row, ariaHidden:row.getAttribute('aria-hidden'), inert:'inert' in row ? row.inert : undefined
-            }));
-        staged.forEach(({row}) => {
-            row.classList.add('pw-row-pending'); row.setAttribute('aria-hidden','true');
-            if ('inert' in row) row.inert = true;
-        });
-        return {rollback:() => {
-            staged.forEach(({row,ariaHidden,inert}) => {
-                row.classList.remove('pw-row-pending');
-                ariaHidden == null ? row.removeAttribute('aria-hidden') : row.setAttribute('aria-hidden',ariaHidden);
-                if (inert !== undefined) row.inert = inert;
+            && row.isConnected && !stagedRows.has(row)).map(row => {
+                const entry = {row, ariaHidden:row.getAttribute('aria-hidden'), inert:row.inert, committed:false};
+                stagedRows.set(row,entry);
+                return entry;
             });
-            if (focus instanceof HTMLElement && focus.isConnected) focus.focus({preventScroll:true});
-        }};
+        const keepSpace = trash && mobileList.matches;
+        const animate = keepSpace && staged.length === 1;
+        staged.forEach(({row}) => {
+            row.classList.toggle('pw-trash-waiting',keepSpace);
+            row.classList.add('pw-row-pending'); row.setAttribute('aria-hidden','true');
+            row.inert = true;
+        });
+        return {
+            commit:async () => {
+                await Promise.all(staged.map(async entry => {
+                    const {row} = entry;
+                    if (animate && row.isConnected && !reducedMotion.matches) {
+                        const height = row.getBoundingClientRect().height;
+                        if (height) {
+                            const {paddingTop,paddingBottom} = getComputedStyle(row);
+                            row.classList.add('pw-trash-collapsing');
+                            const animation = row.animate([
+                                {height:`${height}px`,paddingTop,paddingBottom},
+                                {height:'0px',paddingTop:'0px',paddingBottom:'0px'}
+                            ],{duration:160,easing:'ease-out',fill:'forwards'});
+                            await animation.finished.catch(() => {});
+                            row.classList.remove('pw-trash-waiting','pw-trash-collapsing');
+                            animation.cancel();
+                        }
+                    }
+                    row.classList.remove('pw-trash-waiting');
+                    entry.committed = true;
+                }));
+            },
+            rollback:() => {
+                const changed = staged.filter(({row}) => clearStage(row));
+                if (changed.some(({row}) => row.contains(focus)) && focus.isConnected
+                    && document.activeElement === document.body) focus.focus({preventScroll:true});
+            }
+        };
+    };
+    const clearStage = (row, committedOnly = false) => {
+        const entry = stagedRows.get(row);
+        if (!entry || (committedOnly && !entry.committed)) return false;
+        stagedRows.delete(row);
+        row.classList.remove('pw-row-pending','pw-trash-waiting');
+        entry.ariaHidden == null ? row.removeAttribute('aria-hidden') : row.setAttribute('aria-hidden',entry.ariaHidden);
+        row.inert = entry.inert;
+        return true;
     };
     const nativeRows = (folder,ids) => {
         const wanted = new Set([...ids].map(Number));
@@ -92,12 +129,14 @@
         // Do not expire a focused Undo control while someone is deciding.
         timer = setTimeout(() => { if (!notice.contains(document.activeElement) && !busy) notice.hidden = true; },30000);
     };
+    let refreshNativeList;
     const changed = () => {
-        rl.app?.messageList?.reload?.(true,true);
+        if (refreshNativeList) refreshNativeList();
+        else rl.app?.messageList?.reload?.(false,true);
         dispatchEvent(new CustomEvent('pw-mailbox-changed'));
     };
     const prepare = params => request({operation:'prepare',...params});
-    const run = async (snapshot,action,extra = {},progress) => {
+    const run = async (snapshot,action,extra = {},progress,pending) => {
         if (busy || running) throw new Error('busy');
         running = true;
         let cursor = Number(snapshot.cursor || 0), result;
@@ -105,6 +144,7 @@
         try {
             if (!Number.isSafeInteger(Number(snapshot.count)) || Number(snapshot.count) < 0) throw new Error('uncertain');
             if (!Number(snapshot.count)) {
+                pending?.rollback();
                 show(t('Aucun message à modifier.','No messages to update.'));
                 return {cursor:0,count:0,done:true,failures:[]};
             }
@@ -131,15 +171,17 @@
             }
             const details = [...new Set(failures.map(failure => reason({message:failure.error})))];
             if (partial && !details.length) details.push(t('Vérifiez les comptes concernés.','Check the affected accounts.'));
+            if (confirmed && !partial) await pending?.commit();
+            else pending?.rollback();
             show([description,...details].join(' '),tokens,partial);
             return {...result,confirmed,partial};
-        } catch (error) { show(reason(error),[],true); error.mailboxNotified = true; throw error; }
+        } catch (error) { pending?.rollback(); show(reason(error),[],true); error.mailboxNotified = true; throw error; }
         finally { running = false; if (undoButton) undoButton.disabled = busy; changed(); }
     };
-    const perform = async (params,action,extra = {}) => {
+    const perform = async (params,action,extra = {},pending) => {
         if (busy || running) throw new Error('busy');
         const snapshot = await prepare(params);
-        return run(snapshot,action,extra);
+        return run(snapshot,action,extra,undefined,pending);
     };
     const uids = message => [...new Set([Number(message.uid),...(typeof message.threads === 'function' ? message.threads() : message.threads || [])]
         .map(Number).filter(uid => Number.isSafeInteger(uid) && uid > 0))];
@@ -187,12 +229,14 @@
         }
         const trash = glyph('trash-2',t('Supprimer','Delete'));
         trash.addEventListener('click',async event => {
-            event.preventDefault(); event.stopPropagation(); if (!active() || trash.disabled) return;
-            trash.disabled = true; const pending = stageRows([trash.closest('.messageListItem,.pw-global-row')]);
+            event.preventDefault(); event.stopPropagation();
+            const row = trash.closest('.messageListItem,.pw-global-row');
+            if (!active() || stagedRows.has(row)) return;
+            const pending = stageRows([row],true);
             let result;
-            try { result = await perform(scope(),'trash'); }
+            try { result = await perform(scope(),'trash',{},pending); }
             catch (error) { reportError(error); }
-            finally { trash.disabled = false; if (!result?.confirmed || result.partial) pending.rollback(); }
+            finally { if (!result?.confirmed || result.partial) pending.rollback(); }
             if (result?.confirmed) onDone?.();
         });
         group.append(trash);
@@ -209,7 +253,7 @@
                 api.reminders?.choose?.(remind,async date => {
                     const pending = stageRows([row]); let confirmed = false;
                     try {
-                        const result = await perform(params,'remind',{remindAt:date.toISOString()});
+                        const result = await perform(params,'remind',{remindAt:date.toISOString()},pending);
                         confirmed = true; onDone?.(); return {...result,remindAt:date.toISOString()};
                     } finally { if (!confirmed) pending.rollback(); }
                 });
@@ -218,12 +262,52 @@
         }
         return group;
     };
-    api.mailbox = {request,prepare,run,perform,reason,show,rowActions,nativeScope,uids,stageRows};
+    api.mailbox = {request,prepare,run,perform,reason,show,rowActions,nativeScope,uids,stageRows,
+        reconcileRow:row => clearStage(row,true)};
     let nativeWrapped = false;
     const mountNative = vm => {
         if (vm.viewModelTemplateID !== 'MailMessageList' || vm.pwMailboxActions) return;
         vm.pwMailboxActions = true;
         const root = vm.viewModelDom;
+        const list = vm.messageList, scroller = root.querySelector('.messageList > .b-content');
+        let cancelRefresh;
+        const refresh = () => {
+            cancelRefresh?.();
+            const route = location.hash, validity = nativeValidity();
+            const rows = () => scroller.querySelectorAll('.messageListItem:not(.pw-row-pending)');
+            const key = row => { const message = ko.dataFor(row); return message && JSON.stringify([message.folder,message.uid]); };
+            let anchor;
+            const before = list.subscribe(() => {
+                if (!mobileList.matches || !scroller?.scrollTop || route !== location.hash) return;
+                const top = scroller.getBoundingClientRect().top;
+                const row = [...rows()].find(node => node.getBoundingClientRect().bottom > top);
+                if (row) anchor = {key:key(row),top:row.getBoundingClientRect().top - top};
+            },null,'beforeChange');
+            const after = list.subscribe(() => {
+                const saved = anchor;
+                queueMicrotask(() => {
+                    if (!root.isConnected || route !== location.hash) return;
+                    if (list.page?.() > list.pageCount?.()) { vm.gotoPage(list.pageCount()); return; }
+                    root.querySelectorAll('.messageListItem.pw-row-pending').forEach(row => clearStage(row,true));
+                    if (!saved || validity !== nativeValidity()) return;
+                    requestAnimationFrame(() => {
+                        if (route !== location.hash || !scroller.clientHeight) return;
+                        const row = [...rows()].find(node => key(node) === saved.key);
+                        if (row) scroller.scrollTo({top:scroller.scrollTop + row.getBoundingClientRect().top
+                            - scroller.getBoundingClientRect().top - saved.top,behavior:'instant'});
+                    });
+                });
+            });
+            // The native list debounces its collection notification by one turn.
+            const loading = list.loading?.subscribe(value => {
+                if (!value) setTimeout(() => { if (cancelRefresh === dispose) dispose(); },0);
+            });
+            const dispose = () => { before.dispose(); after.dispose(); loading?.dispose(); cancelRefresh = undefined; };
+            cancelRefresh = dispose;
+            list.reload(false,true);
+            if (!list.loading?.()) setTimeout(() => { if (cancelRefresh === dispose) dispose(); },0);
+        };
+        refreshNativeList = refresh;
         const restore = group => {
             group.closest('.messageListItem')?.classList.remove('pw-has-row-actions');
             const home = group.pwNativeFlag;
@@ -256,6 +340,8 @@
         const subscription = vm.messageList?.subscribe?.(schedule); paint();
         window.ko?.utils?.domNodeDisposal?.addDisposeCallback(root,() => {
             observer.disconnect(); themeObserver.disconnect(); subscription?.dispose?.(); cancelAnimationFrame(frame);
+            cancelRefresh?.();
+            if (refreshNativeList === refresh) refreshNativeList = undefined;
             root.querySelectorAll('.pw-row-actions').forEach(restore);
         });
         if (!nativeWrapped && typeof rl.app.moveMessagesToFolderType === 'function') {
@@ -264,10 +350,9 @@
                 if (!active() || type !== 5 || permanent || !ids?.size
                     || [rl.app.mailboxFolders?.().trash,rl.app.mailboxFolders?.().spam].includes(folder))
                     return native.call(this,type,folder,ids,permanent);
-                const pending = stageRows(nativeRows(folder,ids));
+                const pending = stageRows(nativeRows(folder,ids),true);
                 return perform({folder,uids:JSON.stringify([...ids]),uidValidity:nativeValidity(),
-                    accountHashes:JSON.stringify([account()])},'trash')
-                    .then(result => { if (!result.confirmed || result.partial) pending.rollback(); })
+                    accountHashes:JSON.stringify([account()])},'trash',{},pending)
                     .catch(error => { pending.rollback(); reportError(error); });
             };
             nativeWrapped = true;

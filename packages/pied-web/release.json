@@ -1,5 +1,5 @@
 {
-  "version": "1.10.46.4",
+  "version": "1.10.46.5",
   "tested": {
     "nextcloud": "35.0.2",
     "nextsnapmail": "0.1.20",
@@ -27,8 +27,8 @@
     "plugin/pied-web-ux/composer-images.js": "55e059249728bcdf62057377da79a9caf7f3d7183850ccfa80bcb06678874861",
     "plugin/pied-web-ux/composer-toolbar.js": "c111747264eb703db43e8a56e1057c5c12ab47838e7c66dacd38410afa23fab4",
     "plugin/pied-web-ux/conversation-thread.js": "7f7c833b918b8ea6042edd1b9c56dcf493b5c5a5ad1cb954b8db711b077fa630",
-    "plugin/pied-web-ux/feed-workspace.js": "3f4d80838d3d62147f1368ad14d5168fecbf7d8e5a2cb10a9702b38d4528eef2",
-    "plugin/pied-web-ux/feed.js": "47a8260c83260d04d78cdc11e81d14a07dc241b1604207a3fa1b1e422555cc50",
+    "plugin/pied-web-ux/feed-workspace.js": "e658870cf5913370e3ba0f97d442614f75f31180b7e0a7dff7bc034c56f0cebe",
+    "plugin/pied-web-ux/feed.js": "2db65afbd0a2a29b3b1361808e2bee34b759f997cad253b318aab4a6bd8ba3c8",
     "plugin/pied-web-ux/filtered-selection.js": "7963720949b0546cd6b8f22cdb272e1753895a48c569f5110bf948db58cb52b8",
     "plugin/pied-web-ux/folder-rail.js": "e09b61e8f5802e564ecbc21ad78617ef017cbf35d55ebd6f8b69c7b69dd14781",
     "plugin/pied-web-ux/image-compression-license.txt": "6aeb9cd1549315900b91eea89819e509818c733ea3040d59d67041c168703694",
@@ -36,17 +36,17 @@
     "plugin/pied-web-ux/image-tools.js": "e544a882f29a564f66a7850e9c84c1e924906b626d1de77af4b9d43533055a1b",
     "plugin/pied-web-ux/image-vendor.js": "932300633c9ef37f3327dce92e5f55f370bbbc406357f10babd988bfd95f82bb",
     "plugin/pied-web-ux/inbox-conversations.js": "f136d38aedde33a9b19de14308223830b2afa815fe002f698b1ab789602d0140",
-    "plugin/pied-web-ux/index.php": "de1a6f543c20b862af40d70081feeb13f433d38068c8b9344615fcc5dedeb5cb",
+    "plugin/pied-web-ux/index.php": "6d93530d7bb2427710d703ee65d8bbad9399e97fa1861e858d617304157a86a3",
     "plugin/pied-web-ux/inline-reply.js": "b93438b2bc79448b44261740f5f82cd5ba133e90d30ccdfe3696c0e65aaa08ff",
     "plugin/pied-web-ux/interface-comfort.js": "46055d544496cb8dd82bb50ec48cac52a08e81f50d86665b8554df8b093afa27",
     "plugin/pied-web-ux/keyboard-help.js": "72917a4e0dea702eb59370cfeeae71599fb7384674a9134dbfa5329400e4e3e8",
     "plugin/pied-web-ux/left-panel-state.js": "f3970d887448903d92d53eb700abad0073da0c8e0967cfbe545be4f8f8356ebd",
-    "plugin/pied-web-ux/list-interactions.js": "d3620febfece931a14c013806922767f19b839c9e15c24f3e6dca17f50f06de6",
+    "plugin/pied-web-ux/list-interactions.js": "76fa4178d48a5e258aeb7309127f6908824ec9ae9859eb84e01ece97bff13e2b",
     "plugin/pied-web-ux/list-metadata.js": "ef00843c6549c06c88eb80fe3918826a5eb36a7a8b0be2d7c90fae0e84835cdf",
     "plugin/pied-web-ux/lucide-license.txt": "b495047bd93a9b06913511076f504daba17d5bbeb3e0650f3bb53a4220329c57",
     "plugin/pied-web-ux/lucide-settings.svg": "0ae27fd0f81999229e3127ac96c5b32edfea448e291d509e76212b917551d66b",
     "plugin/pied-web-ux/lucide-source.json": "4086a72f095493c1ce45228883fa7c2c247372cc1f336823f0b88ea054385fd2",
-    "plugin/pied-web-ux/mailbox-actions.js": "93aa157b90d2a46e1d1f3ee5cf9c45cdb782221593057dc38eb118604efb944b",
+    "plugin/pied-web-ux/mailbox-actions.js": "114ce4d231106fb290161351c91050c84c6367ea402f0c6712d5c036d6e03628",
     "plugin/pied-web-ux/markdown-dependencies.json": "b1c62316047e23d4b3e9505d49c1b5624c551344e9ccfce99863f461a0260a2e",
     "plugin/pied-web-ux/markdown-licenses.txt": "95d9c100bec971b24af20baf84129557c829580990ed25fd2c827ee761f6ebc9",
     "plugin/pied-web-ux/markdown-vendors.js": "4a82cbc4ee4981995cd46bda7c607fe35a003ff011488c75487a8d9749a5a2dc",
@@ -71,7 +71,7 @@
     "theme/PiedWeb/snappymail/pied-web-ui-latin-ext.woff2": "38f1483ab1f20c8fa86347c83dc20fff5e68bc198aaf2cd8679b2a4db233403b",
     "theme/PiedWeb/snappymail/pied-web-ui-latin.woff2": "21831cc7940800de3c8a0c0760cd001d110090fc6f0f7c02387ca1256649a56c",
     "theme/PiedWeb/snappymail/preview.png": "907dbecd98e0fe5de36285c02d43d6ecee4df76203d50b9f948d24dce753b1a0",
-    "theme/PiedWeb/snappymail/style.css": "a2699516de087139f2961380b04f90bc9e088f5b8f6560e4d43c5d116f8ada4a"
+    "theme/PiedWeb/snappymail/style.css": "a206bfa469ba09b35a97c147b3b150b3869e5059504148cff21e51db8e7ae73d"
   },
   "core_patch": {
     "pull_request": "https://github.com/oe79/NextSnapMail/pull/41",

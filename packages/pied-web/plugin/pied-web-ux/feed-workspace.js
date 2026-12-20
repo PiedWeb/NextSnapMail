@@ -28,7 +28,7 @@
         scopeLabel.append(scopeAccount,scopeSeparator,scopeContext);
         const searchScope = document.createElement('select'); searchScope.setAttribute('aria-label',t('Portée de la recherche','Search scope'));
         searchScope.id = 'pw-search-scope';
-        let searchScopeValue = 'folder', pendingSearch = '';
+        let searchScopeValue = 'folder', pendingSearch = '', quietRefresh = false;
         [['folder',t('Ce dossier','This folder')],['subtree',t('Ce dossier et ses sous-dossiers','This folder and subfolders')],
             ['account',t('Tous les dossiers du compte','All folders in this account')],['global',t('Tous mes comptes','All my accounts')]]
             .forEach(([value,label]) => { const option = document.createElement('option'); option.value = value; option.textContent = label; searchScope.append(option); });
@@ -161,7 +161,7 @@
         const toggle = id => { snapshot = null; selected.has(id) ? selected.delete(id) : selected.add(id); anchor = id; selectChanged(); };
         const open = item => { options.beforeOpen?.({search:searchState?.query || '',scope:searchScopeValue,offset:searchState?.offset || 0,key:key(item),scroll:section.parentElement?.scrollTop || 0}); options.open(item); };
         const createRowActions = (node,allowReminder) => {
-            const group = api.mailbox.rowActions(() => rowScope(node.pwItem),() => refreshResults(),{
+            const group = api.mailbox.rowActions(() => rowScope(node.pwItem),() => refreshAfterMutation(),{
                 reminder:allowReminder,
                 flagged:() => (node.pwItem.flags || []).some(flag => String(flag).toLowerCase() === '\\flagged'),
                 setFlagged:value => setFlagged(node.pwItem,value)
@@ -175,7 +175,7 @@
             if (!api.mailbox || !desktopActions.matches || !node?.pwItem) return;
             actionRow = node;
             if (!sharedRowActions) {
-                sharedRowActions = api.mailbox.rowActions(() => rowScope(actionRow.pwItem),() => refreshResults(),{
+                sharedRowActions = api.mailbox.rowActions(() => rowScope(actionRow.pwItem),() => refreshAfterMutation(),{
                     reminder:true,
                     flagged:() => (actionRow.pwItem.flags || []).some(flag => String(flag).toLowerCase() === '\\flagged'),
                     setFlagged:value => setFlagged(actionRow.pwItem,value)
@@ -217,7 +217,7 @@
             node.addEventListener('click',event => { if (node.pwSuppressClick) { node.pwSuppressClick = false; event.preventDefault(); event.stopImmediatePropagation(); } },true);
             return node;
         };
-        const paint = () => {
+        const paint = (fresh = false) => {
             const activeElement = rows.contains(document.activeElement) ? document.activeElement : null;
             const ids = new Set(items.map(key));
             for (const [id,node] of nodes) if (!ids.has(id)) { node.remove(); nodes.delete(id); selected.delete(id); }
@@ -236,8 +236,7 @@
                 }
                 let node = nodes.get(id); if (!node) { node = makeRow(item); nodes.set(id,node); }
                 node.pwItem = item;
-                node.classList.remove('pw-row-pending'); node.removeAttribute('aria-hidden');
-                if ('inert' in node) node.inert = false;
+                if (fresh) api.mailbox?.reconcileRow(node);
                 node.classList.toggle('pw-global-unread',options.unseen(item));
                 node.classList.toggle('pw-global-thread-unread',!options.unseen(item) && rank === 1);
                 node.classList.toggle('pw-global-draft',item._pwKind === 'draft');
@@ -256,13 +255,14 @@
             for (const [rank,heading] of headings) if (!activeHeadings.has(rank)) heading.remove();
             rows.setAttribute('role','grid'); rows.setAttribute('aria-multiselectable','true'); rows.setAttribute('aria-label',t('Messages','Messages'));
             rows.setAttribute('aria-busy',String(loading));
-            rows.classList.toggle('pw-results-stale',stale); rows.setAttribute('aria-disabled',String(stale));
+            rows.classList.toggle('pw-results-stale',stale && !quietRefresh); rows.setAttribute('aria-disabled',String(stale));
             if ('inert' in rows) rows.inert = stale;
             const failed = accounts.filter(account => account.error).length;
             section.dataset.state=loading?'loading':failed?'partial':!items.length?'empty':'ready';
             const exclusions = ['account','global'].includes(searchScopeValue)
                 ? t(' Corbeille et Indésirables exclus.',' Trash and Junk excluded.') : '';
-            status.textContent = loading ? (stale ? t('Actualisation des résultats…','Refreshing results…') : t('Chargement…','Loading…')) : failed
+            if (!loading || !items.length || (stale && !quietRefresh)) status.textContent = loading
+                ? (stale ? t('Actualisation des résultats…','Refreshing results…') : t('Chargement…','Loading…')) : failed
                 ? t(`${failed} compte${failed>1?'s':''} indisponible${failed>1?'s':''}. Résultats partiels.`,`${failed} account${failed>1?'s are':' is'} unavailable. Partial results.`)
                 : searchState ? t(`${searchState.total} résultat${searchState.total>1?'s':''}.`,`${searchState.total} result${searchState.total===1?'':'s'}.`) + exclusions
                 : !items.length ? t('Votre flux est à jour. Aucun message à afficher.','Your feed is up to date. No messages to show.') : '';
@@ -296,7 +296,7 @@
             if(signature!==scopeSignature){scopeSignature=signature;dispatchEvent(new Event('pw-mail-scope'));}
             selectionEntry.hidden=section.hidden || !items.length;
         };
-        const search = async (query,offset = 0,reuse = false) => {
+        const search = async (query,offset = 0,reuse = false,quiet = false) => {
             query = String(query).trim();
             if (!query) { searchState = null; pendingSearch = ''; loading = stale = false; ++generation; resetSelection(); options.render(true); return; }
             const params = {operation:'search',search:query,scope:searchScopeValue === 'subtree' ? 'subtree' : searchScopeValue === 'folder' ? 'folder' : 'all',folder:options.folder(),offset,limit:50};
@@ -307,16 +307,20 @@
             pendingSearch = requestKey;
             const current = ++generation, previousState = searchState;
             searchState = {query,offset,limit:50,total:previousState?.total || 0,token:reuse ? previousState?.token : ''};
-            loading = true; stale = !!items.length; resetSelection(); options.render(); paint();
+            loading = true; stale = !!items.length; quietRefresh = quiet; resetSelection(); options.render(); paint();
             try {
                 const result = await api.mailbox.request(params);
                 if (current !== generation) return;
                 if (!Array.isArray(result.items)) throw new Error('mail');
+                const limit = Number(result.limit || 50), total = Number(result.total);
+                if (quiet && offset && !result.items.length && offset >= total) {
+                    return search(query,Math.floor(Math.max(0,total - 1) / limit) * limit,false,true);
+                }
                 searchState = {...searchState,total:Number(result.total),token:result.searchToken,limit:Number(result.limit || 50),offset:Number(result.offset || 0)};
-                items = result.items; accounts = result.accounts || []; loading = stale = false; paint();
+                items = result.items; accounts = result.accounts || []; loading = stale = quietRefresh = false; paint(true);
             } catch (error) {
                 if (current !== generation) return;
-                loading = false; stale = !!items.length; searchState.token = ''; paint();
+                loading = quietRefresh = false; stale = !!items.length; searchState.token = ''; paint();
                 status.textContent = api.mailbox.reason(error) + (stale
                     ? t(' Les résultats précédents restent affichés sans être interactifs.',' Previous results remain visible but inactive.') : '');
                 section.dataset.state='error';recovery.hidden=false;recovery.textContent=t('Effacer la recherche','Clear search');
@@ -342,7 +346,7 @@
             if (busy || loading || stale || (!snapshot && !selected.size)) return;
             const current = generation, targets = items.filter(item => selected.has(key(item)));
             const pending = ['trash','remind'].includes(action)
-                ? api.mailbox.stageRows(targets.map(item => nodes.get(key(item)))) : null;
+                ? api.mailbox.stageRows(targets.map(item => nodes.get(key(item))),action === 'trash') : null;
             let rowState = null;
             if (['read','unread'].includes(action)) {
                 const read = action === 'read';
@@ -368,8 +372,10 @@
             try {
                 const prepared = snapshot || await api.mailbox.prepare({items:JSON.stringify(items
                     .filter(item => selected.has(key(item))).flatMap(identities))});
-                const result = await api.mailbox.run(prepared,action,extra,(cursor,total) => { status.textContent = `${cursor} / ${total}`; });
-                if (current === generation) { resetSelection(); await refreshResults(); }
+                const result = await api.mailbox.run(prepared,action,extra,(cursor,total) => {
+                    if (cursor) status.textContent = `${cursor} / ${total}`;
+                },pending);
+                if (current === generation) { resetSelection(); await refreshAfterMutation(); }
                 return {...result,...extra};
             } catch (error) {
                 pending?.rollback(); rowState?.rollback();
@@ -396,6 +402,7 @@
             finally { busy = false; selectChanged(); }
         });
         const refreshResults = () => searchState ? search(searchState.query) : options.refresh();
+        const refreshAfterMutation = () => searchState && search(searchState.query,searchState.offset,false,true);
         refreshButton.addEventListener('click',event => { if (searchState) { event.stopImmediatePropagation(); void refreshResults(); } },true);
         const onKey = event => {
             if (!section.isConnected || section.hidden || !active() || event.isComposing || event.altKey || editable(event.target) || vm.popupVisibility?.()
@@ -458,7 +465,7 @@
                 if (state.key && nodes.has(state.key)) focus(state.key);
                 if (section.parentElement) section.parentElement.scrollTop = Number(state.scroll || 0);
             },
-            paint:(newItems,newAccounts,isLoading) => { if (searchState) return; items = newItems; accounts = newAccounts; loading = isLoading; stale = false; paint(); },
+            paint:(newItems,newAccounts,isLoading,fresh) => { if (searchState) return; items = newItems; accounts = newAccounts; loading = isLoading; stale = false; paint(fresh); },
             state:() => ({selected:selected.size,focused,search:!!searchState,total:searchState?.total || items.length})};
     };
 })();

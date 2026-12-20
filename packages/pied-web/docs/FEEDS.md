@@ -89,6 +89,14 @@ replace its result. First navigation to All my accounts starts one global reques
 while confirmed mailbox mutations still queue an authoritative refresh. Account
 settings are loaded once per endpoint request, never cached between requests.
 
+On mobile, a message keeps its space and dims while Trash is pending. A confirmed
+single-row move collapses the row in 160 ms, immediately with reduced motion. A failed move
+restores its controls in place. The refresh keeps the current page and uses a
+fresh search snapshot. It moves to the last available page if the current page
+no longer exists. Native folders also retain the visible scroll anchor when the
+same message remains in the refreshed page. Trash confirmation and Undo use the
+existing account-safe mailbox operation.
+
 ## List scanning
 
 The normal desktop list uses approximately 60 px rows with unchanged 14 px type,

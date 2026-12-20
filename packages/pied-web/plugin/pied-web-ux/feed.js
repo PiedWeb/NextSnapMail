@@ -333,10 +333,10 @@
         button.addEventListener('click', () => openGlobalItem(item));
         return button;
     };
-    const paintGlobal = () => {
+    const paintGlobal = (fresh = false) => {
         if (!globalRows) return;
         if (workspace) {
-            workspace.paint(sortedGlobal().filter(item => settings.showRead || rank(item)>0),globalAccounts,globalLoading);
+            workspace.paint(sortedGlobal().filter(item => settings.showRead || rank(item)>0),globalAccounts,globalLoading,fresh);
             return;
         }
         globalRows.replaceChildren();
@@ -387,7 +387,7 @@
             globalItems = result.items;
             globalAccounts = result.accounts;
             globalLoaded = true;
-            paintGlobal();
+            paintGlobal(true);
             if (pendingRestore) { void workspace?.restore(pendingRestore); pendingRestore = null; }
             if (reload) loadGlobal();
         });

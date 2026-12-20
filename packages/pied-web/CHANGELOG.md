@@ -1,5 +1,12 @@
 # Releases
 
+## 1.10.46.5 — 2026-12-20
+
+- On mobile, keep a message in place while its move to Trash is pending and
+  collapse its row after confirmation. A refused move restores the row in
+  place. Refresh the current list page and preserve the visible native row
+  when it survives the refresh.
+
 ## 1.10.46.4 — 2026-11-26
 
 - Click a link in the visual composer to edit its URL. Ctrl-click or

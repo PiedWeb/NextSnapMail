@@ -105,7 +105,7 @@
             const {row,id,hint,timer}=gesture;
             // A browser may end a long hold with pointercancel rather than
             // pointerup. Its compatibility click must not undo the selection.
-            if (gesture.longPress) suppressClick={row,selection:true,until:performance.now()+700};
+            if (gesture.longPress) suppressClick={row,until:performance.now()+700};
             gesture=null;
             clearTimeout(timer);
             row.classList.remove('pw-swiping','pw-swipe-ready');
@@ -194,10 +194,8 @@
         },true);
         dom.addEventListener('click',event=>{
             if (suppressClick && performance.now()<suppressClick.until
-                && (suppressClick.row.contains(event.target)
-                    || (suppressClick.selection && event.target instanceof Element && event.target.closest('.messageListItem')))) {
-                // Showing the selection bar shifts rows under the finger. The
-                // compatibility click can therefore land on a different row.
+                && event.target instanceof Element && event.target.closest('.messageListItem')) {
+                // Changing the list under a touch can retarget its compatibility click.
                 event.preventDefault();event.stopImmediatePropagation();suppressClick=null;
                 return;
             }
