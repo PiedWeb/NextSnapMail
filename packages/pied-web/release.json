@@ -2,7 +2,7 @@
   "version": "1.10.46.4",
   "tested": {
     "nextcloud": "35.0.2",
-    "nextsnapmail": "0.1.18",
+    "nextsnapmail": "0.1.20",
     "snappymail": "2.38.2"
   },
   "files": {
@@ -89,11 +89,11 @@
       "app/libraries/RainLoop/Actions/User.php": "f6bdfc6d83736d24214a8fb31568065808a38adc3836e0fcc3d7392d0f70449e",
       "app/libraries/RainLoop/Actions/UserAuth.php": "2bd65337fc6f1dc7ea7f93f9104ed9d5fe8bf683fdf1ec7dd92abd7a1a0422d9",
       "app/libraries/RainLoop/ServiceActions.php": "2f8ed81c28728aacd98c62104d272372c491dd0fd6f880f3de63792362e4579e",
-      "static/js/app.js": "4700edbff4fe5e7d78660be2969c8fcecda6874da3901b62501d5d6ab51a43ca",
+      "static/js/app.js": "c70d90ee561d35677ad11397be5c6da0ca6bd4ca10e809a2bf72df7c832f9380",
       "static/js/boot.js": "290da0fa53a9745da67bb0abaf8ad36cf948ce0ec382d5cfcd0678846d4dbd90",
-      "static/js/min/app.min.js": "43342c175df19eff84383475aca2a81ff869565e699a1851a7a757f770d066cf",
-      "static/js/min/app.min.js.br": "cf73008023aafef61860569619123ccf9649796fd1c0738eeefd3209f670d7cf",
-      "static/js/min/app.min.js.gz": "e244148e206b58949980a159f0eca86108812991a17acbc987b549cf8038e050",
+      "static/js/min/app.min.js": "e829b1fef21af884a478c8a705122e380772f6f06fe529b8f82714ca99b57f5e",
+      "static/js/min/app.min.js.br": "d9c1177c9e4ffd5adcb231a8df2d8066a9ca70363173d33f3a3abdfea76956db",
+      "static/js/min/app.min.js.gz": "1400a6f2333bd2f83465735de19f634d70dbd4dfb04db7bcd57f06866b4da968",
       "static/js/min/boot.min.js": "ff25870af42f2390a54ba86eb668366caff1a3fa20ef5a3f0f3eb4e428225a27"
     }
   }

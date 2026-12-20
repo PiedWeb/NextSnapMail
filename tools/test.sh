@@ -8,6 +8,7 @@ php tests/account-url-context.php
 php tests/admin-account-routing.php
 php tests/account-unread-counts.php
 php tests/account-unread-count-setting.php
+php tests/profile-recovery.php
 php tests/notification-sound-default.php
 php tests/system-folders.php
 node --test tests/account-url-context.mjs
