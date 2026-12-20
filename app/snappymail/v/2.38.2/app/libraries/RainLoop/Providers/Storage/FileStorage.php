@@ -68,6 +68,15 @@ class FileStorage implements \RainLoop\Providers\Storage\IStorage
 	public function DeleteStorage($mAccount) : bool
 	{
 		$sPath = $this->generateFileName($mAccount, StorageType::CONFIG, '');
+		if (\is_string($mAccount) && $mAccount !== '') {
+			$sIsolated = $this->sDataPath.'/'.\MailSo\Base\Utils::AccountStoragePath($mAccount).'/';
+			if ($sPath !== $sIsolated && !\is_link(\dirname(\rtrim($sIsolated, '/')))
+				&& !\is_link(\rtrim($sIsolated, '/')) && \is_dir($sIsolated)) {
+				// Explicit account deletion must not make the 0.1.19
+				// fallback profile reappear when the old profile is removed.
+				\MailSo\Base\Utils::RecRmDir($sIsolated);
+			}
+		}
 		if ($sPath && \is_dir($sPath)) {
 			\MailSo\Base\Utils::RecRmDir($sPath);
 		}
@@ -125,12 +134,15 @@ class FileStorage implements \RainLoop\Providers\Storage\IStorage
 					if (\is_dir("{$this->sDataPath}/cfg")) {
 						\SnappyMail\Upgrade::FileStorage($this->sDataPath);
 					}
-					$aEmail = \explode('@', $sEmail ?: 'nobody@unknown.tld');
-					$sDomain = \trim(1 < \count($aEmail) ? \array_pop($aEmail) : '');
-					$sFilePath = $this->sDataPath
-						.'/'.\MailSo\Base\Utils::SecureFileName($sDomain ?: 'unknown.tld')
-						.'/'.\MailSo\Base\Utils::SecureFileName(\implode('@', $aEmail) ?: '.unknown')
-						.'/'.($sSubFolder ? \MailSo\Base\Utils::SecureFileName($sSubFolder).'/' : '');
+					// Transient authentication state stays on the 0.1.19 path.
+					$bAuthState = StorageType::SIGN_ME === $iStorageType || StorageType::SESSION === $iStorageType;
+					$sProfilePath = $this->sDataPath.'/'.($bAuthState
+						? \MailSo\Base\Utils::AccountStoragePath($sEmail)
+						: \MailSo\Base\Utils::ResolveAccountProfilePath($this->sDataPath, $sEmail));
+					if (StorageType::CONFIG === $iStorageType && $sSubFolder) {
+						$sSubFolder = \MailSo\Base\Utils::ResolveAdditionalAccountProfileSegment($sProfilePath, $sSubFolder);
+					}
+					$sFilePath = $sProfilePath.'/'.($sSubFolder ? $sSubFolder.'/' : '');
 					break;
 				default:
 					throw new \Exception("Invalid storage type {$iStorageType}");

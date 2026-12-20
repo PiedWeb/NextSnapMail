@@ -1,4 +1,41 @@
-## 0.1.18 – Unreleased
+## 0.1.20
+
+- Restore access on Linux to existing profiles when 0.1.19 changed the storage
+  path solely because a valid domain name contained a hyphen. This restores
+  the old settings, identities and additional accounts together with the
+  original local keys when those files and their credentials are still intact.
+- A separate profile created by 0.1.19 is retained, not merged or overwritten.
+  If both profiles exist, the pre-0.1.19 profile becomes active again. Changes
+  made only in the 0.1.19 profile are not automatically transferred. Accounts
+  without an eligible old profile continue using the 0.1.19 storage layout.
+- Ambiguous mailbox names (including `+` or `-` before the `@`) remain
+  isolated. Old session and remember-login files are not reopened by the
+  recovery. Back up the app data before upgrading and do not manually merge
+  profile folders. No IMAP messages are changed.
+
+## 0.1.19
+
+- Escape display-only sender names where a mail header is rendered as HTML,
+  and safely generate links from plain-text messages.
+- Isolate mailbox storage from ambiguous legacy paths, including settings,
+  identities, locally stored keys and temporary files.
+- Explicitly force IPv4 for external image requests and verified TLS without
+  redirects for plugin repository requests.
+- Legacy Login Autoconfig 1.1 is no longer offered in the plugin catalog.
+  Disable installed copies and review any mail domains they created.
+
+### Upgrade notes
+
+Back up the NextSnapMail app data before upgrading. An unambiguous legacy path
+is retained on Linux. Mailboxes with other paths (for example, addresses with
+`+` or `-`) no longer open their old potentially shared storage directory.
+Those mailboxes may need their webmail settings, additional accounts,
+identities and local keys set up again. Existing mail on the IMAP server is
+not moved or deleted. The old directories remain on disk; do not copy them
+wholesale into a new account directory. Only restore data whose ownership
+can be established separately.
+
+## 0.1.18
 
 ### Fixed
 

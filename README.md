@@ -45,14 +45,14 @@ receive bug reports, hints, and practical feedback, and I will try to help where
 I can. However, there is no guarantee of support, fixes, compatibility, or
 continued maintenance.
 
-## NextSnapMail 0.1.18
+## NextSnapMail 0.1.20
 
-This security update binds webmail sessions to Nextcloud, hardens mail
-protocol handling and limits what HTML emails and the external image proxy can
-load. See the [changelog](CHANGELOG.md) for the full list and upgrade notes.
+This update restores access to eligible existing mail profiles when the domain
+contains a hyphen, while retaining the security changes from 0.1.19. Back up
+app data first and read the [0.1.20 upgrade notes](CHANGELOG.md#0120).
 
 Administrators should review installed legacy copies of Avatars, Backup,
-Change Password cPanel and Two Factor Authentication. Updating NextSnapMail
+Change Password cPanel, Login Autoconfig and Two Factor Authentication. Updating NextSnapMail
 does not patch or disable these installed plugins. See the
 [security policy](SECURITY.md#legacy-plugins) for what to do before disabling
 or replacing them, and for [private reporting](SECURITY.md).
