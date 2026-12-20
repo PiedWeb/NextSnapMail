@@ -3,9 +3,6 @@
 // The unread counter switch is one shared setting, on by default, so it no longer
 // depends on which linked account happens to be active.
 // In-memory doubles: no live mail server, credentials, or user data.
-namespace MailSo\Base {
-    class Utils { public static function SecureFileName(string $name): string { return \preg_replace('#[|\\\\?*<":>+\\[\\]/&\\pC]#su', '-', $name); } }
-}
 namespace MailSo\Log {
     trait Inherit { public function Logger() { return null; } public function SetLogger($logger): void {} }
 }
@@ -37,6 +34,7 @@ namespace RainLoop {
 }
 namespace {
     $sRoot = __DIR__ . '/../app/snappymail/v/2.38.2/app/libraries/';
+    require $sRoot . 'MailSo/Base/Utils.php';
     require $sRoot . 'RainLoop/Providers/Storage/Enumerations/StorageType.php';
     require $sRoot . 'RainLoop/Providers/Storage/IStorage.php';
     require $sRoot . 'RainLoop/Providers/Storage/FileStorage.php';
