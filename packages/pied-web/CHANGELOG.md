@@ -1,5 +1,12 @@
 # Releases
 
+## 1.10.46.6 — 2026-12-20
+
+- Keep reminder rows in place on mobile until the move is confirmed. Changing
+  a reminder date updates its badge without reloading the mailbox page.
+- Keep the current native search page after an all-pages action. Refresh the
+  current workspace search page after Undo or a manual refresh.
+
 ## 1.10.46.5 — 2026-12-20
 
 - On mobile, keep a message in place while its move to Trash is pending and

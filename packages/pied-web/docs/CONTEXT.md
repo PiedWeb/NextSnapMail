@@ -220,10 +220,11 @@ navigation, integrated with the Nextcloud shell. Both phone and desktop matter.
   calendar invitation import uses the native integration.
 - Swipes and plain Delete act on the intended list messages through native Trash commands.
   All filtered pages use a confirmed, account/folder/filter-scoped UID snapshot.
-  Since 1.10.4, Trash hides the affected native or global rows before snapshot preparation returns,
-  but this is only reversible visual staging: never announce success or expose Undo before the
-  confirmed IMAP move. A preparation or mutation failure must restore the exact rows, accessibility
-  state and prior keyboard focus. An authoritative refresh owns the final list.
+  Trash and reminders stage the affected native or global rows until the confirmed IMAP move.
+  Since 1.10.46.6, both operations reserve the rows' space on mobile while waiting. A preparation
+  or mutation failure restores the exact rows, accessibility state and prior keyboard focus.
+  An authoritative refresh owns the final list, preserving the current page and the native scroll
+  anchor. Refresh the workspace's current search page with a fresh snapshot after Undo.
   Since 1.10.5, global Flag and bulk read/unread paint the intended state before preparation and
   restore their exact flags on refusal. A confirmed reminder choice stages moving rows using the
   same reversible primitive. A pending or refused global search keeps prior rows visible but inert;

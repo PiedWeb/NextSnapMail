@@ -27,17 +27,17 @@
     const mobileList = matchMedia('(max-width:799px), (pointer:coarse)');
     const reducedMotion = matchMedia('(prefers-reduced-motion:reduce)');
     const stagedRows = new WeakMap();
-    const stageRows = (rows, trash = false) => {
+    const stageRows = rows => {
         const focus = document.activeElement, staged = [...new Set(rows)].filter(row => row instanceof Element
             && row.isConnected && !stagedRows.has(row)).map(row => {
                 const entry = {row, ariaHidden:row.getAttribute('aria-hidden'), inert:row.inert, committed:false};
                 stagedRows.set(row,entry);
                 return entry;
             });
-        const keepSpace = trash && mobileList.matches;
+        const keepSpace = mobileList.matches;
         const animate = keepSpace && staged.length === 1;
         staged.forEach(({row}) => {
-            row.classList.toggle('pw-trash-waiting',keepSpace);
+            row.classList.toggle('pw-row-waiting',keepSpace);
             row.classList.add('pw-row-pending'); row.setAttribute('aria-hidden','true');
             row.inert = true;
         });
@@ -49,17 +49,17 @@
                         const height = row.getBoundingClientRect().height;
                         if (height) {
                             const {paddingTop,paddingBottom} = getComputedStyle(row);
-                            row.classList.add('pw-trash-collapsing');
+                            row.classList.add('pw-row-collapsing');
                             const animation = row.animate([
                                 {height:`${height}px`,paddingTop,paddingBottom},
                                 {height:'0px',paddingTop:'0px',paddingBottom:'0px'}
                             ],{duration:160,easing:'ease-out',fill:'forwards'});
                             await animation.finished.catch(() => {});
-                            row.classList.remove('pw-trash-waiting','pw-trash-collapsing');
+                            row.classList.remove('pw-row-waiting','pw-row-collapsing');
                             animation.cancel();
                         }
                     }
-                    row.classList.remove('pw-trash-waiting');
+                    row.classList.remove('pw-row-waiting');
                     entry.committed = true;
                 }));
             },
@@ -74,7 +74,7 @@
         const entry = stagedRows.get(row);
         if (!entry || (committedOnly && !entry.committed)) return false;
         stagedRows.delete(row);
-        row.classList.remove('pw-row-pending','pw-trash-waiting');
+        row.classList.remove('pw-row-pending','pw-row-waiting');
         entry.ariaHidden == null ? row.removeAttribute('aria-hidden') : row.setAttribute('aria-hidden',entry.ariaHidden);
         row.inert = entry.inert;
         return true;
@@ -117,7 +117,7 @@
             } catch (error) { show(reason(error),[],true); }
             finally {
                 busy = false; notice.removeAttribute('aria-busy');
-                undoButton.disabled = closeButton.disabled = false; changed();
+                undoButton.disabled = closeButton.disabled = false; changed({undo:true});
             }
         });
     };
@@ -130,10 +130,13 @@
         timer = setTimeout(() => { if (!notice.contains(document.activeElement) && !busy) notice.hidden = true; },30000);
     };
     let refreshNativeList;
-    const changed = () => {
+    const refreshNative = () => {
         if (refreshNativeList) refreshNativeList();
         else rl.app?.messageList?.reload?.(false,true);
-        dispatchEvent(new CustomEvent('pw-mailbox-changed'));
+    };
+    const changed = detail => {
+        refreshNative();
+        dispatchEvent(new CustomEvent('pw-mailbox-changed',{detail}));
     };
     const prepare = params => request({operation:'prepare',...params});
     const run = async (snapshot,action,extra = {},progress,pending) => {
@@ -232,7 +235,7 @@
             event.preventDefault(); event.stopPropagation();
             const row = trash.closest('.messageListItem,.pw-global-row');
             if (!active() || stagedRows.has(row)) return;
-            const pending = stageRows([row],true);
+            const pending = stageRows([row]);
             let result;
             try { result = await perform(scope(),'trash',{},pending); }
             catch (error) { reportError(error); }
@@ -251,18 +254,19 @@
                 // picker is open. Capture the exact target before asking when.
                 const params = scope(), row = remind.closest('.messageListItem,.pw-global-row');
                 api.reminders?.choose?.(remind,async date => {
-                    const pending = stageRows([row]); let confirmed = false;
+                    const pending = stageRows([row]);
                     try {
                         const result = await perform(params,'remind',{remindAt:date.toISOString()},pending);
-                        confirmed = true; onDone?.(); return {...result,remindAt:date.toISOString()};
-                    } finally { if (!confirmed) pending.rollback(); }
+                        if (!result.confirmed) throw new Error(result.failures?.[0]?.error || 'move');
+                        onDone?.(); return {...result,count:result.confirmed,remindAt:date.toISOString()};
+                    } catch (error) { pending.rollback(); throw error; }
                 });
             });
             group.append(remind);
         }
         return group;
     };
-    api.mailbox = {request,prepare,run,perform,reason,show,rowActions,nativeScope,uids,stageRows,
+    api.mailbox = {request,prepare,run,perform,reason,show,rowActions,nativeScope,uids,stageRows,refreshNative,
         reconcileRow:row => clearStage(row,true)};
     let nativeWrapped = false;
     const mountNative = vm => {
@@ -350,7 +354,7 @@
                 if (!active() || type !== 5 || permanent || !ids?.size
                     || [rl.app.mailboxFolders?.().trash,rl.app.mailboxFolders?.().spam].includes(folder))
                     return native.call(this,type,folder,ids,permanent);
-                const pending = stageRows(nativeRows(folder,ids),true);
+                const pending = stageRows(nativeRows(folder,ids));
                 return perform({folder,uids:JSON.stringify([...ids]),uidValidity:nativeValidity(),
                     accountHashes:JSON.stringify([account()])},'trash',{},pending)
                     .catch(error => { pending.rollback(); reportError(error); });

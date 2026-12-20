@@ -5,9 +5,10 @@
 **Me le rappeler** is available on an open Inbox message and in the existing selected-message
 bar. It offers this evening when still useful, tomorrow morning, one week and a free local date.
 A conversation action includes the root and every native thread UID once.
-Once a valid date is chosen, affected visible rows leave the list immediately while the confirmed
-move runs. A refused operation restores those rows, their selection and focus; merely opening the
-date picker never changes the list.
+Once a valid date is chosen, affected rows dim and keep their place on mobile until the
+move is confirmed. A confirmed single-row move then collapses its row. On desktop they hide
+immediately. A refused operation restores the rows, selection and focus, and the date picker
+stays available. Changing the date of an existing reminder updates the due-date badges in place.
 
 The operation marks each message read and moves it to a visible `Reminders` folder next to the
 account's configured Drafts folder. The folder shows the due date on each row. Its reader can
@@ -54,6 +55,7 @@ message flags; there is no reminder table or content file to migrate.
 - `tests/reminders.php` drives the authenticated endpoint against mocked IMAP with native
   MailSo flags and sequence sets.
 - `integrations/scheduler/tests/reminders.php` drives due, future, dry-run and failed-wake paths.
-- `tests/browser/test-reminders.js` covers reader and bulk actions, immediate row staging and
-  rollback, thread UIDs, failure copy, dates, keyboard focus, the folder badges, immediate return
-  and 390 px geometry with fictional messages and mocked transport.
+- `tests/browser/test-reminders.js` covers reader and bulk actions, mobile row stability and
+  rollback, thread UIDs, failure copy, dates, keyboard focus, folder badges and immediate return.
+  `test-mobile-trash.js` also checks the mobile reminder shortcut. Both use fictional messages
+  and mocked transport.

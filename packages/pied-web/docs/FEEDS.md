@@ -89,13 +89,14 @@ replace its result. First navigation to All my accounts starts one global reques
 while confirmed mailbox mutations still queue an authoritative refresh. Account
 settings are loaded once per endpoint request, never cached between requests.
 
-On mobile, a message keeps its space and dims while Trash is pending. A confirmed
-single-row move collapses the row in 160 ms, immediately with reduced motion. A failed move
-restores its controls in place. The refresh keeps the current page and uses a
-fresh search snapshot. It moves to the last available page if the current page
-no longer exists. Native folders also retain the visible scroll anchor when the
-same message remains in the refreshed page. Trash confirmation and Undo use the
-existing account-safe mailbox operation.
+On mobile, a message keeps its space and dims while a move to Trash or a reminder
+folder is pending. A confirmed single-row move collapses the row in 160 ms,
+immediately with reduced motion. A failed move restores its controls in place.
+Native all-pages actions use the same page-preserving refresh. Marking results
+read or unread keeps the reader open. Undo and manual refresh request a fresh
+snapshot of the current workspace search page. If the page no longer exists, the list moves
+to the last available page. Native folders retain the visible scroll anchor when
+the same message remains in the refreshed page.
 
 ## List scanning
 

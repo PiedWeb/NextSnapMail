@@ -107,6 +107,39 @@ try {
         && Math.abs(demoRows[6].getBoundingClientRect().top - trashList.getBoundingClientRect().top - trashBefore.next) < 1));
 
     await open();
+    await touch(row.locator('.pw-remind-action'));
+    await page.waitForSelector('.pw-reminder-panel');
+    await page.evaluate(() => mailboxFixtureFailure = 'sender');
+    await page.locator('.pw-reminder-option').first().click();
+    await page.waitForFunction(() => mailboxFixtureCalls.some(call => call.operation === 'prepare'));
+    check('A pending quick reminder keeps its row and the following row in place',await page.evaluate(() =>
+        trashTarget.inert && trashTarget.getBoundingClientRect().height === trashBefore.height
+        && Math.abs(demoRows[6].getBoundingClientRect().top - trashList.getBoundingClientRect().top - trashBefore.next) < 1));
+    await page.waitForFunction(() => document.querySelector('.pw-reminder-note')?.textContent.includes('service de rappel'));
+    check('A refused quick reminder restores the row and leaves the date picker available',await page.evaluate(() =>
+        !trashTarget.inert && trashTarget.getBoundingClientRect().height === trashBefore.height
+        && !!document.querySelector('.pw-reminder-option:not(:disabled)') && !trashReloads.length));
+
+    await open();
+    await page.evaluate(() => {
+        mailboxFixtureDelay = 20;
+        messageList().search = 'subject=fixture';
+        demoMessages.forEach(message => message.checked(true));
+        messageList.reload = (resetPage,clearCache) => {
+            trashReloads.push([resetPage,clearCache]);
+            if (resetPage) messageList.page(1);
+        };
+    });
+    await page.locator('.pw-select-results').click();
+    await page.locator('.pw-bulk-read').click();
+    await page.waitForFunction(() => document.querySelector('.pw-bulk-status')?.textContent === 'Messages mis à jour.');
+    await page.locator('.pw-bulk-cancel').click();
+    await page.waitForFunction(() => trashReloads.length===1);
+    check('Marking every native search page as read keeps the current page and reader context',await page.evaluate(() =>
+        messageList.page() === 3 && trashReloads[0].join() === 'false,true' && !!readerVM.message()
+        && mailboxFixtureCalls.find(call => call.operation === 'prepare')?.search === 'subject=fixture'));
+
+    await open();
     await page.evaluate(async () => {
         const source = await (await fetch('/app/snappymail/v/2.38.2/static/js/app.js')).text();
         const start = source.indexOf('createCommandDeleteHelper = () =>');
@@ -165,14 +198,47 @@ try {
     await page.waitForFunction(() => document.querySelector('.pw-global-pager').textContent.includes('1 / 3'));
     await page.locator('.pw-global-pager button').last().click();
     await page.waitForFunction(() => document.querySelector('.pw-global-pager').textContent.includes('2 / 3'));
+    await page.evaluate(() => {
+        const request = mailboxFixtureRequest;
+        let held = false;
+        // Let Undo finish while the search triggered by Trash is still in flight.
+        mailboxFixtureRequest = (params,callback) => {
+            if (params.operation !== 'search' || held) return request(params,callback);
+            held = true;
+            return request(params,(code,data) => {
+                window.releaseOldSearch = () => callback(code,{Result:{...data.Result,total:99}});
+            });
+        };
+    });
     await page.locator('.pw-global-row').first().locator('[data-pw-row-icon="trash-2"]').click();
-    await page.waitForFunction(() => mailboxFixtureCalls.filter(call => call.operation === 'search').length === 3);
-    await page.waitForFunction(() => document.querySelector('.pw-global-rows').getAttribute('aria-busy') === 'false');
+    await page.waitForFunction(() => typeof window.releaseOldSearch === 'function');
     check('Workspace search keeps its current page and refreshes it with a fresh search token',await page.evaluate(() => {
         const searches = mailboxFixtureCalls.filter(call => call.operation === 'search');
-        return searches.map(call => call.offset).join() === '0,50,50' && !searches[2].searchToken
-            && !document.querySelector('.pw-row-pending');
+        return searches.map(call => call.offset).join() === '0,50,50' && !searches[2].searchToken;
     }));
+    await page.locator('.pw-mailbox-notice button').first().click();
+    await page.waitForFunction(() => mailboxFixtureCalls.filter(call => call.operation === 'search').length === 4);
+    await page.waitForFunction(() => document.querySelector('.pw-global-rows').getAttribute('aria-busy') === 'false');
+    check('Undo refreshes the current search page even with the earlier request in flight',await page.evaluate(async () => {
+        window.releaseOldSearch();
+        await new Promise(resolve => requestAnimationFrame(resolve));
+        const searches = mailboxFixtureCalls.filter(call => call.operation === 'search');
+        return searches.map(call => call.offset).join() === '0,50,50,50' && !searches[3].searchToken
+            && mailboxFixtureCalls.filter(call => call.operation === 'undo').length === 1
+            && document.querySelector('.pw-global-pager').textContent.includes('2 / 3') && !document.querySelector('.pw-row-pending');
+    }));
+    await page.evaluate(() => {
+        // The fixture omits the native dropdown controller. Open its real mobile menu.
+        const menu = document.querySelector('[aria-labelledby="more-list-dropdown-id"]');
+        menu.parentElement.classList.add('show');
+        menu.classList.add('show');
+    });
+    await page.locator('.pw-mobile-refresh a').click();
+    await page.waitForFunction(() => mailboxFixtureCalls.filter(call => call.operation === 'search').length === 5
+        && document.querySelector('.pw-global-rows').getAttribute('aria-busy') === 'false');
+    check('Manual workspace refresh also keeps the current search page',await page.evaluate(() =>
+        mailboxFixtureCalls.filter(call => call.operation === 'search').at(-1).offset === 50
+        && document.querySelector('.pw-global-pager').textContent.includes('2 / 3')));
 } finally {
     await cdp.send('Emulation.setTouchEmulationEnabled',{enabled:false});
     await cdp.detach();

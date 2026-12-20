@@ -106,8 +106,28 @@ check('Bulk reminders include conversation UIDs once and leave selection mode',a
 }));
 // The static fixture has no authoritative MessageList response to replace moved rows.
 await p.evaluate(()=>document.querySelectorAll('.pw-row-pending').forEach(row=>{
- row.classList.remove('pw-row-pending');row.removeAttribute('aria-hidden');row.inert=false;
+ PiedWebUx.mailbox.reconcileRow(row);
 }));
+
+await p.setViewportSize({width:390,height:844});
+await p.evaluate(()=>{
+ demoMessages[0].checked(true);demoMessages[1].checked(true);
+ reminderDelay=350;reminderFailure='move';
+});
+await p.locator('.pw-selection-remind').click();
+await p.evaluate(()=>{window.followingReminderRow=demoRows[2].getBoundingClientRect().top;});
+await p.locator('.pw-reminder-option').first().click();
+check('Pending bulk reminders preserve the position of the next row on mobile',await p.evaluate(()=>
+ demoRows.slice(0,2).every(row=>row.inert&&row.getBoundingClientRect().height>0)
+ && Math.abs(demoRows[2].getBoundingClientRect().top-followingReminderRow)<1));
+await p.waitForFunction(()=>document.querySelector('.pw-reminder-note')?.textContent.includes('déplacé'));
+check('Refused bulk reminders restore both rows and keep the selection',await p.evaluate(()=>
+ demoRows.slice(0,2).every(row=>!row.inert&&row.getBoundingClientRect().height>0)
+ && demoMessages.slice(0,2).every(message=>message.checked())
+ && Math.abs(demoRows[2].getBoundingClientRect().top-followingReminderRow)<1));
+await p.locator('.pw-reminder-cancel').click();
+await p.evaluate(()=>{reminderDelay=20;reminderFailure='';});
+await p.setViewportSize({width:1440,height:900});
 
 // Switch the fixture to the IMAP Reminders folder and expose its due metadata.
 await p.evaluate(()=>{
@@ -138,6 +158,8 @@ check('Return now requests one wake and confirms the unread Inbox state',await p
  const call=reminderCalls.filter(item=>item.operation==='wake').at(-1);
  return call.uids==='1,11,12'&&document.querySelector('.pw-reminder-toast').textContent==='3 messages remis dans la boîte de réception en non-lus.';
 }));
+// Reconcile the completed move in the static fixture before exercising a new action.
+await p.evaluate(()=>PiedWebUx.mailbox.reconcileRow(demoRows[0]));
 
 await p.setViewportSize({width:390,height:844});await p.waitForFunction(()=>document.documentElement.classList.contains('rl-mobile'));
 await p.evaluate(()=>{
@@ -158,7 +180,11 @@ check('An invalid reminder date focuses its field and describes the visible erro
   &&document.getElementById(input.getAttribute('aria-describedby')).textContent.includes('incomplète');
 }));
 check('Phone reminder dates avoid automatic zoom',await p.evaluate(()=>getComputedStyle(document.querySelector('.pw-reminder-custom input')).fontSize==='16px'));
-await p.locator('.pw-reminder-cancel').click();
+const reloadsBeforeChange=await p.evaluate(()=>actionCalls.filter(action=>action==='reload').length);
+await p.locator('.pw-reminder-option').first().click();
+await p.waitForFunction(()=>!document.querySelector('.pw-reminder-panel')&&reminderCalls.some(call=>call.operation==='reschedule'));
+check('Changing a reminder date keeps the folder page in place',await p.evaluate(before=>
+ actionCalls.filter(action=>action==='reload').length===before&&!document.querySelector('.pw-row-pending'),reloadsBeforeChange));
 check('No runtime errors',await p.evaluate(()=>fixtureErrors.length===0));
 await p.evaluate(()=>{
  document.getElementById('V-MailMessageView').hidden=false;document.getElementById('V-MailMessageList').hidden=true;

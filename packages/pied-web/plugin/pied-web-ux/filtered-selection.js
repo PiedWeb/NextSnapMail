@@ -59,7 +59,7 @@
             button.textContent = action === 'read' ? t('Marquer lu','Mark read') : t('Marquer non lu','Mark unread');
             remove.before(button); button.addEventListener('click',() => runAction(action)); return button;
         });
-        let snapshot, selectedContext, generation = 0, busy = false, changed = false;
+        let snapshot, selectedContext, generation = 0, busy = false, refreshAction;
         const context = () => ({folder: list()?.folder || '', search: list()?.search || ''});
         const sameContext = () => JSON.stringify(context()) === JSON.stringify(selectedContext) && !list.threadUid?.();
         const refresh = () => {
@@ -84,15 +84,18 @@
         dialog.addEventListener('cancel', e => { if (busy) e.preventDefault(); });
         dialog.addEventListener('close', () => {
             ++generation;
-            if (changed) {
-                changed = false;
-                if (readerView?.message()?.folder === selectedContext.folder) readerView.message(null);
-                list.reload(true, true);
+            if (refreshAction) {
+                if (sameContext()) {
+                    if (refreshAction === 'trash' && readerView?.message()?.folder === selectedContext.folder) readerView.message(null);
+                    if (api.mailbox?.refreshNative) api.mailbox.refreshNative();
+                    else list.reload(false, true);
+                }
+                refreshAction = undefined;
                 window.rl.app.folderInformation?.(selectedContext.folder);
                 if (snapshot?.trash && snapshot.trash !== selectedContext.folder) window.rl.app.folderInformation?.(snapshot.trash);
             }
             snapshot = null;
-            if (select.isConnected && !bar.hidden) select.focus();
+            if (select.isConnected && !bar.hidden) select.focus({preventScroll:true});
         });
         cancel.addEventListener('click', () => { if (!busy) dialog.close(); });
         const failed = code => {
@@ -101,7 +104,7 @@
                 'The operation could not finish. Check the refreshed list before trying again.'
             ];
             status.textContent = t(...message);
-            if (changed) status.textContent += t(
+            if (refreshAction) status.textContent += t(
                 ` ${snapshot?.cursor || 0} messages traités avec confirmation. Le dernier lot peut avoir été traité avant l’interruption.`,
                 ` ${snapshot?.cursor || 0} messages confirmed processed. The last batch may have completed before the interruption.`);
             status.setAttribute('role', 'alert');
@@ -138,7 +141,7 @@
         });
         const runAction = async (action = 'trash') => {
             if (busy || !snapshot || !sameContext()) return;
-            busy = true; changed = true;
+            busy = true; refreshAction = action;
             remove.disabled = true; cancel.disabled = true;
             secondary.forEach(button => button.disabled = true);
             const selected = snapshot;

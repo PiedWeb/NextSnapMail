@@ -54,13 +54,19 @@
             return objects.has(message) || keys.has(messageKey(message));
         });
     };
-    const movingSubmit = (dom,messages,uids,mode) => mode !== 'set' ? null : async date => {
-        const pending = api.mailbox?.stageRows?.(messageRows(dom,messages)) || {rollback(){}};
-        let confirmed = false;
+    const moveRows = async (rows,submit) => {
+        const pending = api.mailbox?.stageRows(rows);
         try {
-            const result = await hook({operation:mode,uids:uids.join(','),remindAt:date.toISOString()});
-            confirmed = true; return result;
-        } finally { if (!confirmed) pending.rollback(); }
+            const result = await submit();
+            await pending?.commit();
+            return result;
+        } catch (error) { pending?.rollback(); throw error; }
+    };
+    const movingSubmit = (dom,messages,uids,mode) => mode === 'set' ? date => moveRows(messageRows(dom,messages),
+        () => hook({operation:'set',uids:uids.join(','),remindAt:date.toISOString()})) : null;
+    const refreshNative = () => {
+        if (api.mailbox?.refreshNative) api.mailbox.refreshNative();
+        else listVM?.reload?.();
     };
 
     function load(force) {
@@ -155,7 +161,7 @@
             panel.remove(); anchor.setAttribute('aria-expanded','false');
             removeEventListener('pointerdown',outside,true); removeEventListener('resize',place);
             if (openPanel?.panel === panel) openPanel = null;
-            if (focus) (anchor.getClientRects().length ? anchor : anchor.closest('.pw-reader-menu')?.querySelector('.dropdown-toggle') || anchor).focus();
+            if (focus) (anchor.getClientRects().length ? anchor : anchor.closest('.pw-reader-menu')?.querySelector('.dropdown-toggle') || anchor).focus({preventScroll:true});
         };
         const outside = event => { if (!panel.contains(event.target) && !anchor.contains(event.target)) close(false); };
         const busy = value => {panel.setAttribute('aria-busy',String(value));panel.querySelectorAll('button,input').forEach(node => node.disabled = value);};
@@ -230,11 +236,12 @@
         remind.addEventListener('click', () => {
             const messages = selected(), uids = [...new Set(messages.flatMap(messageUids))];
             if (!uids.length) return;
-            const mode = candidate(listFolder()) ? 'reschedule' : 'set';
+            const folder = listFolder(), mode = candidate(folder) ? 'reschedule' : 'set';
             picker(remind,uids,mode,() => {
+                if (listFolder() !== folder) return;
                 dom.querySelector('.pw-selection-finish')?.click();
-                vm.reload?.();
                 if (mode === 'reschedule') load(true).then(() => paint(dom));
+                else refreshNative();
             },movingSubmit(dom,messages,uids,mode));
         });
         let frame = 0;
@@ -282,22 +289,25 @@
             const message = vm.message?.(), uids = messageUids(message), mode = candidate(message?.folder) ? 'reschedule' : 'set';
             if (!uids.length) return;
             picker(button,uids,mode,() => {
-                listVM?.reload?.();
                 if (mode === 'reschedule') load(true).then(update);
+                else if (listFolder() === message.folder) refreshNative();
             },movingSubmit(listVM?.viewModelDom,[message],uids,mode));
         });
         wake.addEventListener('click', async () => {
-            const uids = messageUids(vm.message?.());
+            const message = vm.message?.(), uids = messageUids(message);
             if (!uids.length || wake.disabled) return;
             wake.disabled = true; text.textContent = t('Retour dans la boîte de réception…','Returning to Inbox…');
             try {
-                const result = await hook({operation:'wake',uids:uids.join(',')});
-                uids.forEach(uid => entries.delete(uid)); checked = 0; bar.hidden = true; listVM?.reload?.();
+                const result = await moveRows(messageRows(listVM?.viewModelDom,[message]),() => hook({operation:'wake',uids:uids.join(',')}));
+                uids.forEach(uid => entries.delete(uid)); checked = 0;
+                if (messageKey(vm.message?.()) === messageKey(message)) bar.hidden = true;
+                if ([message.folder,result.folder].includes(listFolder())) refreshNative();
                 const count = Number(result.count || uids.length);
                 toast(count > 1
                     ? t(`${count} messages remis dans la boîte de réception en non-lus.`, `${count} messages returned to Inbox as unread.`)
                     : t('Message remis dans la boîte de réception en non-lu.','Message returned to Inbox as unread.'));
-            } catch (error) { text.textContent = reason(error); wake.disabled = false; }
+            } catch (error) { text.textContent = reason(error); }
+            finally { wake.disabled = false; }
         });
         const subscription = vm.message.subscribe(update); update();
         ko.utils.domNodeDisposal.addDisposeCallback(dom,() => { subscription.dispose(); button.remove(); bar.remove(); });

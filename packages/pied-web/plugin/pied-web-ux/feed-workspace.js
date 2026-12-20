@@ -303,7 +303,8 @@
             if (searchScopeValue !== 'global') params.accountHashes = JSON.stringify([options.accountHash()]);
             if (reuse && searchState?.token) params.searchToken = searchState.token;
             const requestKey = JSON.stringify(params);
-            if (loading && pendingSearch === requestKey) return;
+            // A mailbox mutation needs results newer than an identical request already in flight.
+            if (!quiet && loading && pendingSearch === requestKey) return;
             pendingSearch = requestKey;
             const current = ++generation, previousState = searchState;
             searchState = {query,offset,limit:50,total:previousState?.total || 0,token:reuse ? previousState?.token : ''};
@@ -313,8 +314,8 @@
                 if (current !== generation) return;
                 if (!Array.isArray(result.items)) throw new Error('mail');
                 const limit = Number(result.limit || 50), total = Number(result.total);
-                if (quiet && offset && !result.items.length && offset >= total) {
-                    return search(query,Math.floor(Math.max(0,total - 1) / limit) * limit,false,true);
+                if (offset && !result.items.length && offset >= total) {
+                    return search(query,Math.floor(Math.max(0,total - 1) / limit) * limit,false,quiet);
                 }
                 searchState = {...searchState,total:Number(result.total),token:result.searchToken,limit:Number(result.limit || 50),offset:Number(result.offset || 0)};
                 items = result.items; accounts = result.accounts || []; loading = stale = quietRefresh = false; paint(true);
@@ -346,7 +347,7 @@
             if (busy || loading || stale || (!snapshot && !selected.size)) return;
             const current = generation, targets = items.filter(item => selected.has(key(item)));
             const pending = ['trash','remind'].includes(action)
-                ? api.mailbox.stageRows(targets.map(item => nodes.get(key(item))),action === 'trash') : null;
+                ? api.mailbox.stageRows(targets.map(item => nodes.get(key(item)))) : null;
             let rowState = null;
             if (['read','unread'].includes(action)) {
                 const read = action === 'read';
@@ -401,7 +402,7 @@
             } catch (error) { if (current === generation) status.textContent = api.mailbox.reason(error); }
             finally { busy = false; selectChanged(); }
         });
-        const refreshResults = () => searchState ? search(searchState.query) : options.refresh();
+        const refreshResults = () => searchState ? search(searchState.query,searchState.offset) : options.refresh();
         const refreshAfterMutation = () => searchState && search(searchState.query,searchState.offset,false,true);
         refreshButton.addEventListener('click',event => { if (searchState) { event.stopImmediatePropagation(); void refreshResults(); } },true);
         const onKey = event => {
@@ -459,7 +460,7 @@
         });
         const active = () => document.documentElement.classList.contains('pw-theme');
         return {isSearch:() => !!searchState,reset:() => { searchState = null; pendingSearch = ''; loading = stale = false; ++generation; resetSelection(); },updateScope,
-            refresh:refreshResults,search,restore:async state => {
+            refresh:refreshResults,refreshAfterMutation,search,restore:async state => {
                 searchScopeValue = searchScope.value = state.scope || 'global';
                 if (state.search) await search(state.search,Number(state.offset || 0));
                 if (state.key && nodes.has(state.key)) focus(state.key);

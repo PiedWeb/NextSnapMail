@@ -662,6 +662,10 @@
     // Background Send emits this only after the server has removed its durable
     // draft. Refresh a global Feed that may still be showing the earlier copy.
     addEventListener('pw-message-sent', () => { if (globalFeed()) renderGlobal(true); });
-    addEventListener('pw-mailbox-changed',() => { if (globalFeed()) renderGlobal(true); });
+    addEventListener('pw-mailbox-changed',event => {
+        if (!globalFeed()) return;
+        if (event.detail?.undo && workspace?.isSearch()) void workspace.refreshAfterMutation();
+        else renderGlobal(true);
+    });
     queueMicrotask(() => { mountSettings(); if (!settingsReady && !settingsLoading) loadSettings(); });
 })();
