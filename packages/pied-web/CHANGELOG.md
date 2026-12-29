@@ -1,5 +1,10 @@
 # Releases
 
+## 1.10.47.2 — 2026-12-29
+
+- Wait for every message list of the previous visit before Nextcloud's scripts run, also
+  in All my accounts and on a busy computer.
+
 ## 1.10.47.1 — 2026-12-29
 
 - Show the mailbox before the interface scripts of Nextcloud run. The messages of the

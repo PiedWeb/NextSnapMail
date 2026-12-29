@@ -48,8 +48,8 @@ class Database {
   }
 }
 
-function boot({ page, storage = new Map, database = new Database, answer, location = '', assets = {}, hidden = false }) {
-  const calls = [], scripts = [], started = [], errors = [], listeners = {}, written = [];
+function boot({ page, storage = new Map, database = new Database, answer, location = '', assets = {}, hidden = false, clock = performance }) {
+  const calls = [], scripts = [], started = [], errors = [], listeners = {}, written = [], frames = [];
   const element = data => ({ dataset: data, hidden: false, append: value => errors.push(String(value)) });
   const elements = {
     'rl-app': element({ admin: '0' }),
@@ -70,6 +70,8 @@ function boot({ page, storage = new Map, database = new Database, answer, locati
     URLSearchParams, TextEncoder, TextDecoder, Uint8Array, atob, btoa, crypto, queueMicrotask, console,
     FormData: class {}, File: class {},
     setTimeout: (fn, delay) => setTimeout(fn, Math.min(delay, 5)).unref(),
+    performance: clock, requestAnimationFrame: fn => frames.push(fn),
+    MessageChannel: class { port1 = {}; port2 = { postMessage: () => this.port1.onmessage() }; },
     requestIdleCallback: fn => { fn(); return 1; },
     indexedDB: database,
     localStorage,
@@ -102,7 +104,7 @@ function boot({ page, storage = new Map, database = new Database, answer, locati
   context.window = context;
   vm.runInContext(bootSource, context);
   const app = () => { context.rl.app = { bootstart: () => started.push(context.rl) }; };
-  return { rl: context.rl, calls, scripts, started, errors, storage, database, elements, listeners, app, written };
+  return { rl: context.rl, calls, scripts, started, errors, storage, database, elements, listeners, app, written, frames };
 }
 
 const appData = {
@@ -194,7 +196,7 @@ test('The next visit sends one batch at once and offers the previous answer', as
   assert.equal(next.rl.startup.take('MessageList', listParams, ''), undefined, 'an answer serves once');
 });
 
-test('The parser waits one round trip when the previous visit can be shown', async () => {
+test('The parser waits until the previous visit is painted', async () => {
   const shared = { storage: new Map, database: new Database };
   const first = await firstVisit(shared);
   first.app();
@@ -205,14 +207,34 @@ test('The parser waits one round trip when the previous visit can be shown', asy
     const visit = boot({ page, answer, ...shared, ...options });
     visit.app();
     visit.rl.open();
-    return visit.written;
+    return visit;
   };
-  const written = open({});
-  assert.equal(written.length, 1);
-  assert.match(written[0], /^<script nonce="fixture" src="\/js\/hold\.js\?\d+"><\/script>$/);
-  assert.deepEqual(open({ location: '#/settings/general' }), [], 'other addresses do not wait');
-  assert.deepEqual(open({ hidden: true }), [], 'a background tab paints nothing');
+  const visit = open({});
+  assert.equal(visit.written.length, 1);
+  assert.match(visit.written[0], /^<script nonce="fixture" src="\/js\/hold\.js\?[\d.]+"><\/script>$/);
+  visit.rl.hold();
+  assert.equal(visit.written.length, 2, 'nothing is painted yet');
+  for (let i = 0; i < 200 && !visit.frames.length; i++) await tick(5);
+  visit.rl.hold();
+  assert.equal(visit.written.length, 3, 'the frame has not run');
+  visit.frames.shift()();
+  await tick(5);
+  visit.rl.hold();
+  assert.equal(visit.written.length, 3, 'painted');
+  assert.equal(visit.rl.hold, undefined);
+
+  const unreadable = open({ page: { ...page, cacheKey: Buffer.alloc(32, 8).toString('base64') } });
+  await tick(50);
+  unreadable.rl.hold();
+  assert.equal(unreadable.written.length, 1, 'nothing to show, nothing to wait for');
+  const slow = open({ clock: { now: () => slowTime } });
+  slowTime = 601;
+  slow.rl.hold();
+  assert.equal(slow.written.length, 1, 'never longer than 600 ms');
+  assert.deepEqual(open({ location: '#/settings/general' }).written, [], 'other addresses do not wait');
+  assert.deepEqual(open({ hidden: true }).written, [], 'a background tab paints nothing');
 });
+let slowTime = 0;
 
 test('Other lists are never answered by the first one', async () => {
   const shared = { storage: new Map, database: new Database };

@@ -28,9 +28,10 @@ message was 2.5 s, with peaks at 4 s.
 4. **Snapshots.** The last answers of the planned requests are kept in IndexedDB. The
    application paints them, then applies the server's answer. Identical rows are left in
    place, with their selection and scroll position.
-5. **One painted frame.** When a snapshot can be shown, `holdParser()` adds one tiny
-   uncached script (`static/js/hold.js`). Its round trip keeps the parser waiting while
-   the mailbox reaches the screen.
+5. **One painted frame.** When the previous visit left a plan, `holdParser()` writes a tiny
+   uncached script (`static/js/hold.js`) that asks for another one until the snapshots are
+   painted, for 600 ms at most. The network round trips matter: `blob:` scripts load so
+   fast that the browser never paints between them.
 6. **The rest waits.** OpenPGP and S/MIME keys load on the first opened message, the first
    popup or once idle. Unread counts of other accounts follow the first screen.
 

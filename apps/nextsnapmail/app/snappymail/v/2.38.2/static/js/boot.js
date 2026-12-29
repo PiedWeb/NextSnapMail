@@ -308,10 +308,10 @@ rl.startup = (() => {
 		/** Accounts and identities, delivered with the page */
 		accounts: page.accounts,
 
-		/** Whether an earlier visit can show something at once */
-		planned: !!plans[routeOf(doc.location.hash)]?.list,
-
-		/** Send what this address needed last time */
+		/**
+		 * Send what this address needed last time.
+		 * Returns a promise that tells whether that visit can be shown, if there was one.
+		 */
 		send: () => {
 			const plan = plans[routeOf(doc.location.hash)] || {},
 				list = plan.list || [];
@@ -326,6 +326,9 @@ rl.startup = (() => {
 				|| plan[group].forEach(request => offer(request, post(request.action, request.params))));
 			setTimeout(() => early.clear(), EARLY_LIFETIME);
 			setTimeout(() => idle(prune), 10000);
+			return early.size
+				? Promise.all([...early.values()].map(entry => entry.cached)).then(list => list.some(data => data))
+				: undefined;
 		},
 
 		/** Use an early answer once */
@@ -396,11 +399,27 @@ const loadTheme = () => new Promise(resolve => {
 
 /**
  * The deferred scripts of Nextcloud start when the parser ends, and then no frame is
- * painted for several hundred milliseconds. A small uncached script keeps the parser
- * waiting for one round trip, during which the snapshots reach the screen.
+ * painted for several hundred milliseconds. Small uncached scripts keep the parser
+ * waiting, one round trip at a time, until the snapshots are on the screen.
  */
-const holdParser = nonce => doc.write('<script nonce="' + nonce + '" src="'
-	+ page.appData.StaticLibsJs.replace(/(min\/)?libs(\.min)?\.js.*$/, 'hold.js?') + Date.now() + '"></' + 'script>');
+const holdParser = (snapshots, nonce) => {
+	const end = performance.now() + 600,
+		src = page.appData.StaticLibsJs.replace(/(min\/)?libs(\.min)?\.js.*$/, 'hold.js?'),
+		wait = () => doc.write(`<script nonce="${nonce}" src="${src}${performance.now()}"></` + 'script>');
+	let painted = false;
+	snapshots.then(some => some
+		// The application renders them in this same task: the next frame shows them
+		? setTimeout(() => requestAnimationFrame(() => {
+			const frame = new MessageChannel();
+			frame.port1.onmessage = () => painted = true;
+			frame.port2.postMessage(0);
+		}))
+		: painted = true
+	);
+	// Called by hold.js
+	rl.hold = () => painted || performance.now() > end ? delete rl.hold : wait();
+	wait();
+};
 
 /**
  * The page of a logged-in user contains the theme and the scripts as elements that
@@ -409,7 +428,7 @@ const holdParser = nonce => doc.write('<script nonce="' + nonce + '" src="'
  */
 const startPage = () => {
 	const nonce = doc.currentScript?.nonce;
-	let failed = '';
+	let failed = '', snapshots;
 	RL_APP_DATA = page.appData;
 	doc.addEventListener('error', event => {
 		const element = event.target;
@@ -426,10 +445,10 @@ const startPage = () => {
 			showError('Failed loading ' + (failed || 'the application'));
 		} else {
 			rl.app.bootstart();
-			rl.startup.planned && 'visible' === doc.visibilityState && holdParser(nonce);
+			snapshots && 'visible' === doc.visibilityState && holdParser(snapshots, nonce);
 		}
 	};
-	rl.startup.send();
+	snapshots = rl.startup.send();
 };
 
 const start = appData => {
