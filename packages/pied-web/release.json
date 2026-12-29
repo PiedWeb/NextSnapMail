@@ -1,5 +1,5 @@
 {
-  "version": "1.10.47.2",
+  "version": "1.10.47.3",
   "tested": {
     "nextcloud": "35.0.2",
     "nextsnapmail": "0.1.20",
@@ -36,7 +36,7 @@
     "plugin/pied-web-ux/image-tools.js": "e544a882f29a564f66a7850e9c84c1e924906b626d1de77af4b9d43533055a1b",
     "plugin/pied-web-ux/image-vendor.js": "932300633c9ef37f3327dce92e5f55f370bbbc406357f10babd988bfd95f82bb",
     "plugin/pied-web-ux/inbox-conversations.js": "f136d38aedde33a9b19de14308223830b2afa815fe002f698b1ab789602d0140",
-    "plugin/pied-web-ux/index.php": "3e195c3bd9d319a39300e12da907687c754626df071db3ad800db6bc0cf28277",
+    "plugin/pied-web-ux/index.php": "b4eb1784211d464c66172b93fe48a1ad0b402cbad8adbd697434808c02a2061b",
     "plugin/pied-web-ux/inline-reply.js": "b93438b2bc79448b44261740f5f82cd5ba133e90d30ccdfe3696c0e65aaa08ff",
     "plugin/pied-web-ux/interface-comfort.js": "46055d544496cb8dd82bb50ec48cac52a08e81f50d86665b8554df8b093afa27",
     "plugin/pied-web-ux/keyboard-help.js": "72917a4e0dea702eb59370cfeeae71599fb7384674a9134dbfa5329400e4e3e8",
@@ -92,12 +92,12 @@
       "app/libraries/RainLoop/Actions/UserAuth.php": "2bd65337fc6f1dc7ea7f93f9104ed9d5fe8bf683fdf1ec7dd92abd7a1a0422d9",
       "app/libraries/RainLoop/ServiceActions.php": "5b007960fe4f1edc87b16a7eb4bc14dbc5cdb44e120c106a1782bdfdb774d64b",
       "static/js/app.js": "b2430bc0002fc9327450f1056da83ab665c6ee6b4ced265ceb9c0c1291d7d6e7",
-      "static/js/boot.js": "26803fd9352ae969451b500f8cb05e19f8b028706e231898d2fed05d0264b4e9",
+      "static/js/boot.js": "ac55de8f196493520b3c507f1043a24cdcc967e99fa3179a719b1246e83570fe",
       "static/js/hold.js": "ebbbabbe7eb89f4ab212dc72cb9ae0bddbd8a897ee0b6fbdf8bedf5427eb3db4",
       "static/js/min/app.min.js": "6d8f47609e2a40fc9c5de73944a29b6131da28b816eaa2e5f9a991dc1e22f7ec",
       "static/js/min/app.min.js.br": "7e94469fc5a1e112840d843d698b4ab665ab8bebf081f0e8b30a5ef5e0794038",
       "static/js/min/app.min.js.gz": "e6acd3e1f0ccd4935107de57f3b4439a4339be298219d13808855bf3fd925c75",
-      "static/js/min/boot.min.js": "fd3a53b0fb7c58262d42e249e51865af0aab1842d775d70f01d823350db8f2b6"
+      "static/js/min/boot.min.js": "fbf4bec403b554490a5f7798c7d134c2a1c5e22a668e18543f7ed7a68e9b755c"
     },
     "app_files": {
       "lib/Controller/PageController.php": "8483b2051463bcc0ef08ba56783f0eaad55c003adb9e01ac2abb8b7a3b4dd5e9",

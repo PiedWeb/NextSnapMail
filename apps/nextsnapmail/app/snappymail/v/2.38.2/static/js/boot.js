@@ -360,9 +360,8 @@ rl.startup = (() => {
 		store: (action, params, url, data) => {
 			const request = data?.Result && describe(action, params, url);
 			if (request && planned.has(request.key)) {
-				// Serialize now: consumers may reorder this very object
-				const text = JSON.stringify(data);
-				idle(() => write(request.key, text));
+				// At once: consumers may reorder this very object, and the visitor may leave
+				write(request.key, JSON.stringify(data));
 			}
 		},
 

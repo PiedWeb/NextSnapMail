@@ -48,7 +48,7 @@ class Database {
   }
 }
 
-function boot({ page, storage = new Map, database = new Database, answer, location = '', assets = {}, hidden = false, clock = performance }) {
+function boot({ page, storage = new Map, database = new Database, answer, location = '', assets = {}, hidden = false, clock = performance, idle = fn => fn() }) {
   const calls = [], scripts = [], started = [], errors = [], listeners = {}, written = [], frames = [];
   const element = data => ({ dataset: data, hidden: false, append: value => errors.push(String(value)) });
   const elements = {
@@ -72,7 +72,7 @@ function boot({ page, storage = new Map, database = new Database, answer, locati
     setTimeout: (fn, delay) => setTimeout(fn, Math.min(delay, 5)).unref(),
     performance: clock, requestAnimationFrame: fn => frames.push(fn),
     MessageChannel: class { port1 = {}; port2 = { postMessage: () => this.port1.onmessage() }; },
-    requestIdleCallback: fn => { fn(); return 1; },
+    requestIdleCallback: idle,
     indexedDB: database,
     localStorage,
     navigator: { cookieEnabled: true },
@@ -235,6 +235,13 @@ test('The parser waits until the previous visit is painted', async () => {
   assert.deepEqual(open({ hidden: true }).written, [], 'a background tab paints nothing');
 });
 let slowTime = 0;
+
+test('Leaving right after an answer still keeps it', async () => {
+  const database = new Database, { rl } = boot({ page, database, idle: () => {} });
+  rl.startup.expect('MessageList', listParams, '');
+  rl.startup.store('MessageList', listParams, '', list);
+  await stored(database, 1);
+});
 
 test('Other lists are never answered by the first one', async () => {
   const shared = { storage: new Map, database: new Database };

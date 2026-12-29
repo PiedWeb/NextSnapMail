@@ -1,5 +1,10 @@
 # Releases
 
+## 1.10.47.3 — 2026-12-29
+
+- Keep the copy of the mailbox even when the page closes right after opening, so the
+  next visit is fast too.
+
 ## 1.10.47.2 — 2026-12-29
 
 - Wait for every message list of the previous visit before Nextcloud's scripts run, also
