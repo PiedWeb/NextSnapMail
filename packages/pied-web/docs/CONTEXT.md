@@ -6,6 +6,11 @@ navigation, integrated with the Nextcloud shell. Both phone and desktop matter.
 
 ## Decisions to preserve
 
+- Since 1.10.47, nothing the first screen needs may wait for a request that the page
+  could have carried or sent early. Before adding a request at startup, read
+  [`STARTUP.md`](STARTUP.md). A callback of `Remote.request()` can run twice: first with
+  the snapshot (third argument `'startup'`), then with the server's answer.
+
 - Show the selected native message throughout cross-folder discovery. Update a
   stable count in the conversation control and render the history below the
   reader on demand. The latest-reply action is explicit. The user's own send

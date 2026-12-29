@@ -424,6 +424,18 @@ window.feedGlobalItems=[
  {folder:'INBOX',uid:102,subject:'Conversation à reprendre',dateTimestamp:1789000300,flags:['\\seen'],from:{'@Collection':[{name:'Lou',email:'lou@example.test'}]},to:{'@Collection':[]},threads:[99,102],threadUnseen:[99],_pwAccountEmail:'alex@example.test',_pwAccountName:'Personnel',_pwAccountHash:fixtureHashA,_pwKind:'message'},
  {folder:'INBOX',uid:302,subject:'Dernier message lu',dateTimestamp:1789000400,flags:['\\seen'],from:{'@Collection':[{name:'Noa',email:'noa@example.test'}]},to:{'@Collection':[]},threadUnseen:[],_pwAccountEmail:'hello@example.test',_pwAccountName:'Pied Web',_pwAccountHash:fixtureHashB,_pwKind:'message'}
 ];
+// ?startup=1: preferences delivered with the page and one global request per account,
+// each held until the test answers it with feedAnswer(hash,result,cached).
+window.feedPending=new Map();window.startupPlans=[];
+window.feedPart=(hash,uids)=>({accounts:[{hash,email:hash===fixtureHashA?'alex@example.test':'hello@example.test',name:'',error:''}],
+ items:feedGlobalItems.filter(item=>uids.includes(item.uid)).map(item=>structuredClone(item))});
+window.feedAnswer=(hash,result,cached)=>feedPending.get(hash)(result?0:1,result?{Result:structuredClone(result)}:null,cached?'startup':false);
+if(new URLSearchParams(location.search).has('startup')){
+ feedSettings.globalAccounts=[fixtureHashA,fixtureHashB];
+ const startup={Feed:{...feedSettings},UnreadOrder:{enabled:true,behavior:1},FolderOrder:{order:[]}};
+ rl.pluginSettingsGet=(plugin,name)=>plugin==='pied-web-ux'&&name==='startup'?startup:undefined;
+ rl.startup={remember:(group,requests)=>startupPlans.push([group,requests])};
+}
 rl.pluginRemoteRequest=(cb,action,params)=>{
  if(action==='PiedWebFolderOrder'){
   folderOrderRequests.push({...params});
@@ -433,6 +445,7 @@ rl.pluginRemoteRequest=(cb,action,params)=>{
  }
  if(action==='PiedWebFeed'){
   feedRequests.push({...params});
+  if(params.account&&params.operation==='global')return feedPending.set(params.account,cb);
   if(window.mailboxFixtureRequest?.(params,cb))return;
   if(params.operation==='global')return setTimeout(()=>cb(0,{Result:{accounts:fixtureAccounts().map(account=>({...account,hash:account.accountHash,error:''})),items:structuredClone(feedGlobalItems),generatedAt:1789000500}}),20);
   ['showDrafts','showRead','includeGlobal','compact'].forEach(key=>{if(Object.hasOwn(params,key))feedSettings[key]=!!Number(params[key]);});

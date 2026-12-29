@@ -17,5 +17,7 @@ release['files'] = {str(file.relative_to(root)): hashlib.sha256(file.read_bytes(
 for relative in release['core_patch']['files']:
     release['core_patch']['files'][relative] = hashlib.sha256(
         (core / 'app/snappymail/v' / release['tested']['snappymail'] / relative).read_bytes()).hexdigest()
+for relative in release['core_patch'].get('app_files', {}):
+    release['core_patch']['app_files'][relative] = hashlib.sha256((core / relative).read_bytes()).hexdigest()
 path.write_text(json.dumps(release, indent=2) + '\n')
 print(json.dumps({'version':release['version'],'payload_files':len(release['files'])}))

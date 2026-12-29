@@ -152,6 +152,10 @@ class PageController extends Controller
 		$oServiceActions = new \RainLoop\ServiceActions($oHttp, $oActions);
 		$sAppJsMin = $oConfig->Get('debug', 'javascript', false) ? '' : '.min';
 		$sAppCssMin = $oConfig->Get('debug', 'css', false) ? '' : '.min';
+		// Resolves the account of this tab: language and theme below depend on it
+		$sStartupData = $bAdmin ? '' : $oServiceActions->startupData(
+			\is_string($_GET['account'] ?? null) ? $_GET['account'] : ''
+		);
 		$sLanguage = $oActions->GetLanguage(false);
 		$sMainCssFile = 'css/' . ($bAdmin ? 'admin' : 'app') . $sAppCssMin . '.css';
 		$sMainCssPath = APP_VERSION_ROOT_PATH . 'static/' . $sMainCssFile;
@@ -166,6 +170,7 @@ class PageController extends Controller
 			$sLoadingDescription = 'NextSnapMail';
 		}
 
+		$sTheme = $oActions->GetTheme($bAdmin);
 		$params = [
 			'Admin' => $bAdmin ? 1 : 0,
 			'LoadingDescriptionEsc' => \htmlspecialchars($sLoadingDescription, ENT_QUOTES|ENT_IGNORE, 'UTF-8'),
@@ -174,11 +179,18 @@ class PageController extends Controller
 			'BaseAppBootScriptNonce' => $sNonce,
 			'BaseLanguage' => $oActions->compileLanguage($sLanguage, $bAdmin),
 			'BaseAppBootCss' => \file_get_contents(APP_VERSION_ROOT_PATH.'static/css/boot'.$sAppCssMin.'.css'),
-			'BaseAppThemeCss' => \preg_replace(
+			'BaseAppThemeName' => \htmlspecialchars($sTheme, ENT_QUOTES|ENT_IGNORE, 'UTF-8'),
+			// boot.js links the mailbox stylesheet: the browser keeps it between visits
+			'BaseAppThemeCssLink' => $bAdmin ? '' : \htmlspecialchars(
+				SnappyMailHelper::normalizeUrl(SnappyMailHelper::getPageUrl())
+				. '?/Css/0/User/-/' . \strtr($sTheme, [' ' => '%20'])
+				. '/-/' . $oActions->themeCssHash($sTheme) . '/', ENT_QUOTES|ENT_IGNORE, 'UTF-8'),
+			'BaseAppThemeCss' => $bAdmin ? \preg_replace(
 				'/\\s*([:;{},]+)\\s*/s',
 				'$1',
-				$oActions->compileCss($oActions->GetTheme($bAdmin), $bAdmin)
-			)
+				$oActions->compileCss($sTheme, $bAdmin)
+			) : '',
+			'StartupData' => $sStartupData
 		];
 
 //		\OCP\Util::addScript('nextsnapmail', '../app/snappymail/v/'.APP_VERSION.'/static/js'.($sAppJsMin ? '/min' : '').'/boot'.$sAppJsMin);

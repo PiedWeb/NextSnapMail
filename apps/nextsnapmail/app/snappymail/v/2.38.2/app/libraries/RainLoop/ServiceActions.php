@@ -126,7 +126,9 @@ class ServiceActions
 
 			$this->oActions->logWrite('Action: '.$sMethodName, \LOG_INFO, 'JSON');
 
-			if ($_POST) {
+			if ('Batch' === $sAction) {
+				$aResponse = array('Result' => $this->runBatch($_POST['Requests'] ?? null));
+			} else if ($_POST) {
 				$this->oActions->SetActionParams($_POST, $sMethodName);
 				$aPost = $_POST;
 				foreach ($aPost as $key => $value) {
@@ -143,7 +145,9 @@ class ServiceActions
 				), $sMethodName);
 			}
 
-			if (\method_exists($this->oActions, $sMethodName) && \is_callable(array($this->oActions, $sMethodName))) {
+			if ('Batch' === $sAction) {
+				// Already answered
+			} else if (\method_exists($this->oActions, $sMethodName) && \is_callable(array($this->oActions, $sMethodName))) {
 				$this->Plugins()->RunHook("json.before-{$sAction}");
 				$aResponse = $this->oActions->{$sMethodName}();
 			} else if ($this->Plugins()->HasAdditionalJson($sMethodName)) {
@@ -151,7 +155,7 @@ class ServiceActions
 				$aResponse = $this->Plugins()->RunAdditionalJson($sMethodName);
 			}
 
-			if (\is_array($aResponse)) {
+			if (\is_array($aResponse) && 'Batch' !== $sAction) {
 				// Everything must converted to array
 				$aResponse = \json_decode(Utils::jsonEncode($aResponse), true);
 				$this->Plugins()->RunHook("json.after-{$sAction}", array(&$aResponse));
@@ -203,6 +207,43 @@ class ServiceActions
 		}
 
 		return $sResult;
+	}
+
+	/**
+	 * Read actions that opening a mailbox needs. In one process they share the
+	 * Nextcloud bootstrap and a single IMAP login.
+	 */
+	private const BATCH_ACTIONS = ['Folders', 'MessageList'];
+
+	/**
+	 * @return array one ordinary JSON response per request, in the same order
+	 */
+	private function runBatch($aRequests) : array
+	{
+		if (!\is_array($aRequests) || !$aRequests || \count(static::BATCH_ACTIONS) < \count($aRequests)) {
+			throw new Exceptions\ClientException(Notifications::InvalidInputArgument, null, 'Batch size');
+		}
+		$aResult = array();
+		foreach ($aRequests as $aRequest) {
+			$sAction = \is_array($aRequest) ? ($aRequest['Action'] ?? '') : '';
+			try {
+				if (!\in_array($sAction, static::BATCH_ACTIONS, true)) {
+					throw new Exceptions\ClientException(Notifications::InvalidInputArgument, null, 'Batch action');
+				}
+				$this->oActions->SetActionParams($aRequest, 'Do'.$sAction);
+				$this->Plugins()->RunHook("json.before-{$sAction}");
+				$aResponse = \json_decode(Utils::jsonEncode($this->oActions->{'Do'.$sAction}()), true);
+				$this->Plugins()->RunHook("json.after-{$sAction}", array(&$aResponse));
+			} catch (\Throwable $oException) {
+				// One refused request must not hide the others
+				\SnappyMail\Log::warning('SERVICE', "{$oException}");
+				$aResponse = $this->oActions->ExceptionResponse($oException);
+			}
+			$aResponse['Action'] = \is_string($sAction) && $sAction ? $sAction : 'Unknown';
+			$aResponse['epoch'] = \time();
+			$aResult[] = $aResponse;
+		}
+		return $aResult;
 	}
 
 	private function privateUpload(string $sAction, int $iSizeLimit = 0) : string
@@ -481,7 +522,7 @@ class ServiceActions
 
 		$sTheme = '';
 		if (!empty($this->aPaths[4])) {
-			$sTheme = $this->oActions->ValidateTheme($this->aPaths[4]);
+			$sTheme = $this->oActions->ValidateTheme(\rawurldecode($this->aPaths[4]));
 
 			$bAppDebug = $this->Config()->Get('debug', 'enable', false);
 			$sMinify = ($bAppDebug || $this->Config()->Get('debug', 'css', false)) ? '' : 'min';
@@ -489,7 +530,7 @@ class ServiceActions
 			$bCacheEnabled = !$bAppDebug && $this->Config()->Get('cache', 'system_data', true);
 			$sCacheFileName = '';
 			if ($bCacheEnabled) {
-				$sCacheFileName = '/CssCache/'.$this->oActions->Plugins()->Hash().'/'.$sTheme.'/'.APP_VERSION.'/' . $sMinify;
+				$sCacheFileName = '/CssCache/'.$this->oActions->themeCssHash($sTheme).'/'.$sTheme.'/'.APP_VERSION.'/' . $sMinify;
 				$this->oActions->verifyCacheByKey(\md5($sCacheFileName . ($bJson ? 1 : 0)));
 				$sResult = $this->Cacher()->Get($sCacheFileName);
 			}
@@ -527,6 +568,52 @@ class ServiceActions
 			$this->oActions->SetAccountContext('main');
 		}
 		return $this->localAppData(false);
+	}
+
+	/**
+	 * AppData and account names for the embedded page, as JSON that is safe inside
+	 * a <script type="application/json"> element. Empty when nobody is logged in:
+	 * the client then requests AppData itself.
+	 */
+	public function startupData(string $sAccountContext) : string
+	{
+		try {
+			$this->oActions->SetAccountContext(
+				\preg_match('/^[a-f0-9]{40}$/Di', $sAccountContext) ? $sAccountContext : 'main'
+			);
+			if (!$this->oActions->getAccountFromToken(false)) {
+				// Same recovery as ServiceAppData()
+				$this->oActions->SetAccountContext('main');
+			}
+			$oMainAccount = $this->oActions->getMainAccountFromToken(false);
+			$oAccount = $oMainAccount ? $this->oActions->getAccountFromToken(false) : null;
+			if (!$oAccount) {
+				return '';
+			}
+			$aData = array(
+				'appData' => $this->oActions->AppData(false),
+				'accounts' => $this->oActions->DoAccountsAndIdentities()['Result'] ?? null
+			);
+			if (empty($aData['appData']['Auth'])) {
+				return '';
+			}
+			try {
+				// Encrypts the browser's copy of the last mailbox view. The browser
+				// never stores it, so the copy is unreadable without this session.
+				$aData['cacheKey'] = \base64_encode(\hash_hmac('sha256',
+					'startup-snapshot|' . $oAccount->Hash(), APP_SALT . $oMainAccount->CryptKey(), true));
+			} catch (\Throwable $oException) {
+				// Snapshots are optional
+			}
+			return \strtr(Utils::jsonEncode($aData), array(
+				'<' => '\\u003C',
+				'>' => '\\u003E',
+				'&' => '\\u0026'
+			));
+		} catch (\Throwable $oException) {
+			$this->Logger()->WriteExceptionShort($oException);
+			return '';
+		}
 	}
 
 	public function ServiceAdminAppData() : string

@@ -107,6 +107,26 @@ trait Themes
 		return $sTheme;
 	}
 
+	/**
+	 * Changes with the plugins and with the theme's own file, so a versioned
+	 * stylesheet URL can stay in the browser cache.
+	 */
+	public function themeCssHash(string $sTheme) : string
+	{
+		$sFile = '';
+		if ('@nextcloud' === \substr($sTheme, -10)) {
+			$sFile = \OC::$SERVERROOT . '/themes/' . \substr($sTheme, 0, -10) . '/snappymail/style.css';
+		} else if ('@custom' === \substr($sTheme, -7)) {
+			$sFile = APP_INDEX_ROOT_PATH . 'themes/' . \substr($sTheme, 0, -7) . '/styles.css';
+		} else {
+			$sFile = APP_VERSION_ROOT_PATH . "themes/{$sTheme}/styles.css";
+		}
+		\is_file($sFile) || ($sFile = \preg_replace('/\\.css$/D', '.less', $sFile));
+		return \md5($this->Plugins()->Hash() . '|' . $sTheme . '|' . APP_VERSION . '|' . (\is_file($sFile)
+			? \filemtime($sFile) . '-' . \filesize($sFile)
+			: ''));
+	}
+
 	public function compileCss(string $sTheme, bool $bAdmin, bool $bMinified = false) : string
 	{
 		$mResult = array();

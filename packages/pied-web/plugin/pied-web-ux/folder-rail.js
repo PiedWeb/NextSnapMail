@@ -159,10 +159,12 @@
     const currentIds = () => [...rail.children].filter(item => !item.hidden).map(item => item.dataset.pwFolderId);
     const loadOrder = () => {
         const requestedAccount = account, request = ++generation;
-        pluginRequest({}, (error, saved) => {
+        const delivered = window.PiedWebUx?.takeStartup?.('FolderOrder');
+        const apply = (error, saved) => {
             if (error || request !== generation || requestedAccount !== accountHash()) return;
             account = requestedAccount; order = [...new Set(saved)]; writeCache(account, order); schedule();
-        });
+        };
+        if (delivered) apply(null, delivered.order); else pluginRequest({}, apply);
     };
     const persistOrder = ids => {
         order = [...new Set(ids)]; const requestedAccount = account;

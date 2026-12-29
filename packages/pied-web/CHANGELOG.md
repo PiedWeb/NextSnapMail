@@ -1,5 +1,19 @@
 # Releases
 
+## 1.10.47 — 2026-12-29
+
+- Open the mailbox much faster. The page now carries the account, its identities
+  and the opening preferences, the scripts and the theme load in parallel, and a
+  single early request brings the folders and the first messages.
+- Show the folders and messages of the previous visit at once, then correct them
+  with the server's answer. This copy is encrypted in the browser with a key that
+  only a signed-in page receives, expires after seven days and is erased on logout.
+- Ask every account of All my accounts at the same time. A slow or unreachable
+  mailbox no longer delays the others, and its last known rows stay visible.
+- Load encryption keys and the unread counts of other accounts after the first
+  screen. Keep the theme in the browser cache between visits.
+- Keep Feed above Inbox after the folder list is rebuilt.
+
 ## 1.10.46.6 — 2026-12-20
 
 - Keep reminder rows in place on mobile until the move is confirmed. Changing

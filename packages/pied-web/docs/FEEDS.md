@@ -41,6 +41,15 @@ folder and UID; identical UIDs in different accounts or folders never share an i
 labels remain visible in the overview. Conversations are resolved using each account's own
 setting and are never merged across accounts.
 
+## Loading
+
+Since 1.10.47 the browser sends one `operation=global` request per included account
+(`globalAccounts` in the settings state) and merges the parts. Without an `account`
+hash the endpoint still answers for all of them. A part that fails keeps the rows it
+already had, marked with the account error. The first visit paints the parts that
+arrived after 400 ms; the final paint waits for every account. Later visits start from
+the encrypted snapshot of each part, see [`STARTUP.md`](STARTUP.md).
+
 ## Opening and actions
 
 The global view is a workspace, not a synthetic IMAP folder. **All my accounts** is located in the

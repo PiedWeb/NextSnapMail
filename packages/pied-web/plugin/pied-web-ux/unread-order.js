@@ -250,7 +250,8 @@
         if (error) error.textContent = '';
         if (settingsStatus) settingsStatus.textContent = '';
         update();
-        request({}, (failure, state) => {
+        const delivered = api.takeStartup?.('UnreadOrder');
+        const apply = (failure, state) => {
             if (version !== generation || snapshot !== account()) return;
             loading = false;
             if (failure) {
@@ -259,12 +260,16 @@
                 if (settingsStatus) settingsStatus.textContent = t('Réglage indisponible. Réessayez.', 'Setting unavailable. Try again.');
             } else {
                 ready = true; enabled = state.enabled; behavior = state.behavior;
-                if (enabled && !receivedGlobal && baseFeed(listView?.messageList)) {
+                // A preference delivered with the page precedes the first list request,
+                // which the server already enriches.
+                if (!delivered && enabled && !receivedGlobal && baseFeed(listView?.messageList)) {
                     listView?.messageList?.reload?.(true, true);
                 }
             }
-            changed(true);
-        });
+            // Only a late answer can contradict rows that other views already hold
+            changed(!delivered);
+        };
+        if (delivered) apply(null, delivered); else request({}, apply);
     };
     const saveEnabled = state => {
         const version = ++generation, snapshot = account();

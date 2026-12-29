@@ -30,7 +30,7 @@ deployment record.
    and check again in a new request. It uses the same native JSON hook and its
    administrator/POST/account/CSRF checks; the URL flag grants no permission.
    Other Mail tabs get no maintenance UI. The suffix for the allowlist that includes
-   `Actions/Folders.php` is v35.
+   the startup files (`Actions/Themes.php`, `SnappyMailHelper.php`, `index_embed.php`) is v38.
    Cleanup removes both PHP and JavaScript. Never package it as a permanent plugin.
 
    ```js

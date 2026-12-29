@@ -31,13 +31,22 @@ final class PiedWebFeed
             return self::settings($actions, $account, $main);
         }
         if ($operation === 'global') {
-            return self::globalFeed($actions, $main);
+            // The browser asks for every account in parallel; without a hash, all of them answer in turn.
+            return self::globalFeed($actions, $main, (string) $actions->GetActionParam('account', ''));
         }
         if (\in_array($operation, ['search', 'prepare', 'action', 'undo'], true)) {
             require_once __DIR__ . '/MailboxOperations.php';
             return (new PiedWebMailboxOperations($actions, $main))->handle($operation);
         }
         throw new \RuntimeException('scope');
+    }
+
+    /** Read-only state for the page itself, so opening mail needs no settings request. */
+    public static function startup($actions): ?array
+    {
+        $account = $actions->getAccountFromToken(false);
+        $main = $actions->getMainAccountFromToken(false);
+        return $account && $main ? self::settingsState($actions, $account, $main) : null;
     }
 
     private static function settings($actions, $account, $main): array
@@ -112,12 +121,21 @@ final class PiedWebFeed
         if (!\in_array($defaultView, self::ALLOWED_DEFAULT_VIEWS, true)) {
             $defaultView = 'auto';
         }
+        $accounts = self::accounts($actions, $main);
+        $global = [];
+        foreach ($accounts as $entry) {
+            $own = $actions->SettingsProvider(true)->Load($entry['account']);
+            if ($own && (bool) $own->GetConf(self::INCLUDE_GLOBAL_SETTING, true)) {
+                $global[] = $entry['account']->Hash();
+            }
+        }
         return [
             'defaultView' => $defaultView,
             'showDrafts' => (bool) $local->GetConf(self::SHOW_DRAFTS_SETTING, true),
             'showRead' => (bool) $local->GetConf(self::SHOW_READ_SETTING, true),
             'includeGlobal' => (bool) $local->GetConf(self::INCLUDE_GLOBAL_SETTING, true),
-            'accountCount' => \count(self::accounts($actions, $main)),
+            'accountCount' => \count($accounts),
+            'globalAccounts' => $global,
             'compact' => (bool) $shared->GetConf(self::COMPACT_SETTING, false),
             'lastView' => (string) $shared->GetConf(self::LAST_VIEW_SETTING, ''),
             'lastFolder' => (string) $shared->GetConf(self::LAST_FOLDER_SETTING, ''),
@@ -125,12 +143,17 @@ final class PiedWebFeed
         ];
     }
 
-    private static function globalFeed($actions, $main): array
+    private static function globalFeed($actions, $main, string $only = ''): array
     {
         $items = [];
         $accounts = [];
+        $known = $only === '';
         foreach (self::accounts($actions, $main) as $entry) {
             $account = $entry['account'];
+            if ($only !== '' && !\hash_equals($account->Hash(), $only)) {
+                continue;
+            }
+            $known = true;
             $settings = $actions->SettingsProvider(true)->Load($account);
             if (!$settings || !(bool) $settings->GetConf(self::INCLUDE_GLOBAL_SETTING, true)) {
                 continue;
@@ -149,6 +172,9 @@ final class PiedWebFeed
                 $public['error'] = 'mail';
             }
             $accounts[] = $public;
+        }
+        if (!$known) {
+            throw new \RuntimeException('scope');
         }
         return ['accounts' => $accounts, 'items' => $items, 'generatedAt' => \time()];
     }

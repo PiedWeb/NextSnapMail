@@ -20,14 +20,24 @@ const
 		toggle(div);
 	},
 
-	loadScript = src => src ? new Promise((resolve, reject) => {
+	loadScript = (src, ordered) => src ? new Promise((resolve, reject) => {
 			const script = doc.createElement('script');
 			script.onload = () => resolve();
 			script.onerror = () => reject('Failed loading ' + src);
+			// Ordered scripts download in parallel and still run in document order
+			script.async = true !== ordered;
 			script.src = src;
-//			script.async = true;
 			doc.head.append(script);
-		}) : Promise.reject('src is empty');
+		}) : Promise.reject('src is empty'),
+
+	// The embedded page carries AppData, so opening mail needs no request for it
+	page = (() => {
+		try {
+			return JSON.parse(eId('startup-data').textContent) || {};
+		} catch (e) {
+			return {};
+		}
+	})();
 
 try {
 	let nsmctoken = doc.cookie.match(/(^|;) ?nsmctoken=([^;]+)/);
@@ -140,30 +150,279 @@ window.rl = {
 	}
 };
 
+/**
+ * Fast startup.
+ *
+ * The plan (localStorage) lists the read requests that opening a folder needed
+ * last time. Boot sends it while the application scripts are still loading.
+ * Snapshots (IndexedDB) hold the last responses, encrypted with a key that only
+ * the authenticated page delivers. The application takes a snapshot for its
+ * first paint and corrects it with the network answer.
+ */
+rl.startup = (() => {
+	const account = page.appData?.Auth && page.appData.accountHash,
+		enabled = !!(!admin && account && page.cacheKey && window.indexedDB && window.crypto?.subtle);
+	if (!enabled) {
+		const nothing = () => {};
+		return { accounts: page.accounts, send: nothing, take: nothing, expect: nothing, remember: nothing, store: nothing, clear: nothing };
+	}
+
+	const
+		DB_NAME = 'nextsnapmail-startup',
+		STORE = 'snapshots',
+		PLAN_KEY = DB_NAME + ':' + account,
+		MAX_AGE = 7 * 86400000,
+		MAX_ROUTES = 8,
+		// An answer that nobody took by then is too old for a first paint
+		EARLY_LIFETIME = 20000,
+		// Responses are only reused by the code that wrote them
+		version = [page.appData.System?.assetVersion, page.appData.PluginsLink].join('|'),
+		bytes = value => Uint8Array.from(atob(value), char => char.charCodeAt(0)),
+		idle = fn => window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 2000 }) : setTimeout(fn, 200),
+		early = new Map(),
+		actions = new Set(['Folders', 'MessageList']),
+		planned = new Set(),
+
+		// Every address of the Inbox opens the same first list
+		routeOf = hash => {
+			hash = hash.replace(/\/m\d+$/, '');
+			return /^#?\/?(mailbox(\/INBOX)?\/?)?$/i.test(hash) ? '' : hash;
+		},
+
+		plans = (() => {
+			try {
+				const value = JSON.parse(localStorage.getItem(PLAN_KEY));
+				return value?.version === version && value.routes || {};
+			} catch (e) {
+				return {};
+			}
+		})(),
+
+		describe = (action, params, url) => {
+			if (!actions.has(action)) {
+				return;
+			}
+			if (!params && url) {
+				// GET requests carry their parameters in the last path segment
+				try {
+					params = JSON.parse(new TextDecoder().decode(
+						bytes(url.slice(url.lastIndexOf('/') + 1).replace(/-/g, '+').replace(/_/g, '/'))
+					));
+				} catch (e) {
+					return;
+				}
+			}
+			const values = Object.assign({}, params);
+			// These only describe what the browser already knows
+			delete values.Action;
+			delete values.uidNext;
+			delete values.hash;
+			if ('MessageList' === action && (!values.folder || values.offset || values.search || +values.threadUid)) {
+				return;
+			}
+			return {
+				action: action,
+				params: values,
+				key: action + JSON.stringify(Object.keys(values).sort().map(name => [name, values[name]]))
+			};
+		},
+
+		remember = (route, group, requests) => {
+			requests.forEach(request => {
+				actions.add(request.action);
+				planned.add(request.key);
+			});
+			const previous = JSON.stringify(plans[route]?.[group]);
+			if (previous !== JSON.stringify(requests)) {
+				const plan = Object.assign({}, plans[route], { [group]: requests });
+				delete plans[route];
+				plans[route] = plan;
+				Object.keys(plans).slice(0, -MAX_ROUTES).forEach(name => name && delete plans[name]);
+				try {
+					localStorage.setItem(PLAN_KEY, JSON.stringify({ version: version, routes: plans }));
+				} catch (e) {
+					// The plan is optional
+				}
+			}
+		},
+
+		cryptoKey = crypto.subtle.importKey('raw', bytes(page.cacheKey), 'AES-GCM', false, ['encrypt', 'decrypt']),
+		database = new Promise((resolve, reject) => {
+			const request = indexedDB.open(DB_NAME, 1);
+			request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+			request.onsuccess = () => {
+				const db = request.result;
+				db.onversionchange = () => db.close();
+				resolve(db);
+			};
+			request.onerror = request.onblocked = () => reject(request.error);
+		}),
+		run = (mode, fn) => database.then(db => new Promise((resolve, reject) => {
+			const transaction = db.transaction(STORE, mode),
+				request = fn(transaction.objectStore(STORE));
+			transaction.oncomplete = () => resolve(request?.result);
+			transaction.onerror = transaction.onabort = () => reject(transaction.error);
+		})),
+		seal = (key, iv) => ({ name: 'AES-GCM', iv: iv, additionalData: new TextEncoder().encode(version + key) }),
+
+		read = key => Promise.all([cryptoKey, run('readonly', store => store.get(account + key))])
+			.then(([secret, entry]) => entry && entry.version === version && Date.now() - entry.time < MAX_AGE
+				? crypto.subtle.decrypt(seal(key, entry.iv), secret, entry.data)
+					.then(data => JSON.parse(new TextDecoder().decode(data)))
+				: null)
+			.catch(() => null),
+		write = (key, text) => {
+			const iv = crypto.getRandomValues(new Uint8Array(12));
+			return cryptoKey
+				.then(secret => crypto.subtle.encrypt(seal(key, iv), secret, new TextEncoder().encode(text)))
+				.then(data => run('readwrite', store =>
+					store.put({ version: version, time: Date.now(), iv: iv, data: data }, account + key)))
+				.catch(() => 0);
+		},
+		prune = () => run('readwrite', store => {
+			store.openCursor().onsuccess = event => {
+				const cursor = event.target.result;
+				if (cursor) {
+					(cursor.value.version === version && Date.now() - cursor.value.time < MAX_AGE) || cursor.delete();
+					cursor.continue();
+				}
+			};
+		}).catch(() => 0),
+
+		post = (action, params) => rl.fetchJSON(
+			qUri(`Json/&q[]=/${account}/`), {}, Object.assign({}, params, { Action: action })
+		),
+		usable = data => data?.Result ? data : Promise.reject(new Error('startup')),
+		offer = (request, fresh) => {
+			fresh = fresh.then(usable);
+			fresh.catch(() => 0);
+			early.set(request.key, { fresh: fresh, cached: read(request.key) });
+		};
+
+	Object.values(plans).forEach(plan => Object.values(plan).forEach(requests => requests.forEach(request => {
+		actions.add(request.action);
+		planned.add(request.key);
+	})));
+
+	return {
+		/** Accounts and identities, delivered with the page */
+		accounts: page.accounts,
+
+		/** Send what this address needed last time */
+		send: () => {
+			const plan = plans[routeOf(doc.location.hash)] || {},
+				list = plan.list || [];
+			if (list.length) {
+				// One PHP process and one IMAP login for the folders and their list
+				const batch = post('Batch', {
+					Requests: list.map(request => Object.assign({}, request.params, { Action: request.action }))
+				});
+				list.forEach((request, index) => offer(request, batch.then(data => data?.Result?.[index])));
+			}
+			Object.keys(plan).forEach(group => 'list' === group
+				|| plan[group].forEach(request => offer(request, post(request.action, request.params))));
+			setTimeout(() => early.clear(), EARLY_LIFETIME);
+			setTimeout(() => idle(prune), 10000);
+		},
+
+		/** Use an early answer once */
+		take: (action, params, url) => {
+			const request = early.size && describe(action, params, url),
+				entry = request && early.get(request.key);
+			entry && early.delete(request.key);
+			return entry || undefined;
+		},
+
+		/** Learn the folder list and first message page of the current address */
+		expect: (action, params, url) => {
+			const request = 'MessageList' === action && describe(action, params, url);
+			if (request) {
+				remember(
+					'INBOX' === request.params.folder.toUpperCase() ? '' : routeOf(doc.location.hash),
+					'list', [describe('Folders', {}), request]
+				);
+			}
+		},
+
+		/** Let a plugin declare the read requests of its own Inbox view */
+		remember: (group, requests) => {
+			requests.forEach(request => actions.add(request.action));
+			remember('', group, requests.map(request => describe(request.action, request.params)));
+		},
+
+		/** Keep the last answer of a planned request */
+		store: (action, params, url, data) => {
+			const request = data?.Result && describe(action, params, url);
+			if (request && planned.has(request.key)) {
+				// Serialize now: consumers may reorder this very object
+				const text = JSON.stringify(data);
+				idle(() => write(request.key, text));
+			}
+		},
+
+		clear: () => {
+			early.clear();
+			// Linked accounts leave with the main one
+			Object.keys(localStorage).forEach(name =>
+				name.startsWith(DB_NAME + ':') && localStorage.removeItem(name));
+			return run('readwrite', store => store.clear()).catch(() => 0);
+		}
+	};
+})();
+
+// Resolves when the theme applies, so the application never paints without it
+const loadTheme = () => new Promise(resolve => {
+	const style = doc.getElementById('app-theme-style'),
+		href = style?.dataset.href;
+	if (!href) {
+		return resolve();
+	}
+	const link = doc.createElement('link');
+	link.id = 'app-theme-link';
+	link.rel = 'stylesheet';
+	link.onload = () => resolve();
+	link.onerror = () => {
+		// The application then requests the theme itself
+		link.remove();
+		delete style.dataset.name;
+		resolve();
+	};
+	link.href = href;
+	style.before(link);
+});
+
+const start = appData => {
+	RL_APP_DATA = appData;
+	const assetVersion = encodeURIComponent(appData.System.assetVersion || appData.System.version),
+		url = appData.StaticLibsJs + (appData.StaticLibsJs.includes('?') ? '&' : '?') + 'v=' + assetVersion,
+		cb = () => rl.app.bootstart();
+	rl.startup.send();
+	Promise.all([
+		loadScript(url, true),
+		loadScript(url.replace('/libs.', `/${admin?'admin':'app'}.`), true),
+		appData.PluginsLink && loadScript(qUri(appData.PluginsLink), true),
+		loadTheme()
+	])
+	.then(() => rl.app
+		? cb()
+		: doc.addEventListener('readystatechange', () => 'complete' == doc.readyState && cb())
+	)
+	.catch(e => {
+		showError(e);
+		throw e;
+	});
+};
+
 if (!navigator.cookieEnabled) {
 	toggle(eId('NoCookie'));
 } else if (![].flat) {
 	toggle(eId('BadBrowser'));
 } else {
-	rl.fetchJSON(qUri(`${admin ? 'Admin' : ''}AppData/${accountContext()}/${Math.random().toString().slice(2)}/`))
-	.then(appData => {
-		RL_APP_DATA = appData;
-		const assetVersion = encodeURIComponent(appData.System.assetVersion || appData.System.version),
-			url = appData.StaticLibsJs + (appData.StaticLibsJs.includes('?') ? '&' : '?') + 'v=' + assetVersion,
-			cb = () => rl.app.bootstart();
-		loadScript(url)
-			.then(() => loadScript(url.replace('/libs.', `/${admin?'admin':'app'}.`)))
-			.then(() => appData.PluginsLink ? loadScript(qUri(appData.PluginsLink)) : Promise.resolve())
-			.then(() => rl.app
-				? cb()
-				: doc.addEventListener('readystatechange', () => 'complete' == doc.readyState && cb())
-			)
-			.catch(e => {
-				showError(e);
-				throw e;
-			});
-	})
-	.catch(e => showError(e));
+	page.appData
+		? start(page.appData)
+		: rl.fetchJSON(qUri(`${admin ? 'Admin' : ''}AppData/${accountContext()}/${Math.random().toString().slice(2)}/`))
+			.then(start)
+			.catch(e => showError(e));
 }
 
 })(document);

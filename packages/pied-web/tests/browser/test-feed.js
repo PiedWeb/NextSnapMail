@@ -201,4 +201,46 @@ check('Switching accounts keeps Sent, maps the target system folder and drops th
     &&PiedWebUx.feed.mode()==='inbox'
     &&sessionStorage.getItem('pw-mail-feed-account-switch')===null));
 
+// Fast opening: preferences travel with the page and every account answers on its own
+const A='a'.repeat(40), B='b'.repeat(40);
+const subjects=() => page.evaluate(() => [...document.querySelectorAll('.pw-global-row')].map(row => row.textContent).join('|'));
+const rowCount=count => page.waitForFunction(value => document.querySelectorAll('.pw-global-row').length===value,count);
+const openStartup=async () => {
+    await page.goto(base+'&accounts=2&startup=1&feedDefault=global');
+    await page.waitForFunction(() => window.feedPending?.size===2);
+};
+await openStartup();
+check('Preferences delivered with the page need no request',await page.evaluate(() =>
+    PiedWebUx.feed.mode()==='global'&&unreadOrderRequests.length===0&&folderOrderRequests.length===0
+    &&feedRequests.every(request => request.operation==='global')&&!actionCalls.includes('reload')));
+check('Every account is asked at the same time and planned for the next visit',await page.evaluate(([a,b]) =>
+    [...feedPending.keys()].sort().join()===[a,b].join()
+    &&startupPlans.at(-1)[0]==='global'&&startupPlans.at(-1)[1].map(request => request.params.account).join()===[a,b].join(),[A,B]));
+await page.evaluate(([a]) => feedAnswer(a,feedPart(a,[101,102,201])),[A]);
+await rowCount(3);
+check('A slow account does not hide the ones that answered',true);
+await page.evaluate(([,b]) => feedAnswer(b,feedPart(b,[301,302])),[A,B]);
+await rowCount(5);
+check('The slow account then joins the list',(await subjects()).includes('Message professionnel'));
+
+await openStartup();
+await page.evaluate(([a,b]) => { feedAnswer(a,feedPart(a,[101,102]),true); feedAnswer(b,feedPart(b,[301]),true); },[A,B]);
+await rowCount(3);
+check('The rows of the previous visit show before any answer',await page.evaluate(() =>
+    !document.querySelector('.pw-global-feed').textContent.includes('Chargement des comptes')));
+await page.evaluate(([a]) => feedAnswer(a,feedPart(a,[102])),[A]);
+await page.evaluate(([,b]) => feedAnswer(b,null),[A,B]);
+await rowCount(2);
+check('Answers replace old rows, and an unreachable account keeps its own',
+    !(await subjects()).includes('Ancien message non lu')&&(await subjects()).includes('Message professionnel'));
+await page.evaluate(([a]) => { feedAnswer(a,feedPart(a,[101,201]),true); },[A]);
+await page.waitForTimeout(50);
+check('A late snapshot never replaces an answer',await page.evaluate(() => document.querySelectorAll('.pw-global-row').length===2));
+
+await openStartup();
+await page.evaluate(([a,b]) => { feedAnswer(a,null); feedAnswer(b,null); },[A,B]);
+await page.waitForFunction(() => document.querySelector('.pw-global-feed').dataset.state==='error');
+check('A complete failure still offers to try again',await page.evaluate(() =>
+    !document.querySelector('.pw-global-recovery').hidden&&fixtureErrors.length===0));
+
 console.log(JSON.stringify({passed:checks.length, checks}, null, 2));

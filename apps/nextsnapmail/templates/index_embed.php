@@ -1,5 +1,5 @@
 <style id="app-boot-css"><?php echo $_['BaseAppBootCss']; ?></style>
-<style id="app-theme-style"><?php echo $_['BaseAppThemeCss']; ?></style>
+<style id="app-theme-style" data-name="<?php echo $_['BaseAppThemeName']; ?>" data-href="<?php echo $_['BaseAppThemeCssLink']; ?>"><?php echo $_['BaseAppThemeCss']; ?></style>
 <div id="rl-app" data-admin="<?php echo $_['Admin']; ?>" spellcheck="false">
 	<div id="rl-loading">
 		<div id="rl-loading-desc"><?php echo $_['LoadingDescriptionEsc']; ?></div>
@@ -13,6 +13,9 @@
 	<div id="rl-popups"></div>
 	<?php echo $_['BaseTemplates']; ?>
 </div>
+<?php if (!empty($_['StartupData'])) { ?>
+<script type="application/json" id="rl-startup-data"><?php echo $_['StartupData']; ?></script>
+<?php } ?>
 <?php
 echo '
 	<script nonce="'.$_['BaseAppBootScriptNonce'].'" type="text/javascript">'.$_['BaseAppBootScript'].$_['BaseLanguage'].'</script>

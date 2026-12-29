@@ -48,6 +48,14 @@ final class PiedWebFolderOrder
         return ['order' => $order];
     }
 
+    /** Read-only state for the page itself. */
+    public static function startup($actions): ?array
+    {
+        $account = $actions->getAccountFromToken(false);
+        $settings = $account ? $actions->SettingsProvider(true)->Load($account) : null;
+        return $settings ? ['order' => self::stored($settings->GetConf(self::SETTING, '[]'))] : null;
+    }
+
     private static function stored($raw): array
     {
         if (!\is_string($raw) || $raw === '' || \strlen($raw) > self::MAX_PAYLOAD_LENGTH) {

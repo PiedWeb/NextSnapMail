@@ -4,7 +4,7 @@ class PiedWebUxPlugin extends \RainLoop\Plugins\AbstractPlugin
 {
     const NAME = 'Pied Web UX',
         AUTHOR = 'Pied Web',
-        VERSION = '1.10.46.6',
+        VERSION = '1.10.47',
         RELEASE = '2026-11-26',
         REQUIRED = '2.38.2',
         LICENSE = 'AGPL v3',
@@ -62,6 +62,22 @@ class PiedWebUxPlugin extends \RainLoop\Plugins\AbstractPlugin
         $this->addJsonHook('PiedWebReminders', 'Reminders');
         $this->addHook('json.after-MessageList', 'AfterMessageList');
         $this->addHook('filter.save-message', 'FilterSaveMessage');
+    }
+
+    /** The preferences that the first screen needs travel with AppData. */
+    public function FilterAppDataPluginSection(bool $bAdmin, bool $bAuth, array &$aConfig): void
+    {
+        if ($bAdmin || !$bAuth) return;
+        $actions = \RainLoop\Api::Actions();
+        foreach (['Feed', 'UnreadOrder', 'FolderOrder'] as $name) {
+            try {
+                require_once __DIR__ . '/' . $name . '.php';
+                $state = ('PiedWeb' . $name)::startup($actions);
+                if ($state) $aConfig['startup'][$name] = $state;
+            } catch (\Throwable $error) {
+                // The browser then requests this preference itself.
+            }
+        }
     }
 
     public function AfterMessageList(array &$response): void

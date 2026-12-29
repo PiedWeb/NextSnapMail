@@ -116,7 +116,7 @@ namespace {
     $actions->params = ['operation'=>'settings'];
     $state = $plugin->Feed();
     $check($state === ['defaultView'=>'auto','showDrafts'=>true,'showRead'=>true,'includeGlobal'=>true,'accountCount'=>2,
-        'compact'=>false,'lastView'=>'','lastFolder'=>'','lastAccountHash'=>''],
+        'globalAccounts'=>['main-hash','work-hash'],'compact'=>false,'lastView'=>'','lastFolder'=>'','lastAccountHash'=>''],
         'Feed settings default to the current workflow and detect both accounts');
     $check($localMain->saves === 0 && $actions->shared->saves === 0,
         'Reading Feed settings performs no write');
@@ -145,7 +145,23 @@ namespace {
         && !$actions->mails['work@example.test']->calls[0]->bUseThreads,
         'Each account keeps its own Conversations preference');
 
+    $actions->mails = [];
+    $actions->params = ['operation'=>'global','account'=>'work-hash'];
+    $single = $plugin->Feed();
+    $check(\array_column($single['accounts'], 'hash') === ['work-hash']
+        && \array_unique(\array_column($single['items'], '_pwAccountEmail')) === ['work@example.test']
+        && \array_keys($actions->mails) === ['work@example.test'],
+        'One account can be asked alone, without connecting to the other mailboxes');
+    $actions->params = ['operation'=>'global','account'=>'foreign-hash'];
+    $check(($plugin->Feed()['error'] ?? '') === 'scope', 'An unknown account hash is refused');
+
     $localWork->values['PiedWebFeedIncludeGlobal'] = false;
+    $actions->params = ['operation'=>'global','account'=>'work-hash'];
+    $single = $plugin->Feed();
+    $check($single['accounts'] === [] && $single['items'] === [],
+        'An excluded account stays excluded when it is asked alone');
+    $actions->params = ['operation'=>'settings'];
+    $check($plugin->Feed()['globalAccounts'] === ['main-hash'], 'Excluded accounts are not listed for the global Feed');
     $actions->params = ['operation'=>'global'];
     $global = $plugin->Feed();
     $check(\count($global['accounts']) === 1
@@ -183,6 +199,20 @@ namespace {
     $actions->params = ['operation'=>'settings','defaultView'=>'unknown'];
     $check(isset($plugin->Feed()['error']), 'Invalid opening views are rejected');
     $_SERVER['REQUEST_METHOD'] = 'GET';
+    $config = [];
+    $saves = [$localMain->saves, $localWork->saves, $actions->shared->saves];
+    $actions->params = ['defaultView'=>'inbox','enabled'=>'0','order'=>'["x"]'];
+    $plugin->FilterAppDataPluginSection(false, true, $config);
+    $check(($config['startup']['Feed']['accountCount'] ?? 0) === 2
+        && ($config['startup']['UnreadOrder'] ?? null) === ['enabled'=>true,'behavior'=>1]
+        && ($config['startup']['FolderOrder'] ?? null) === ['order'=>[]],
+        'The page receives the three startup preferences');
+    $check($saves === [$localMain->saves, $localWork->saves, $actions->shared->saves],
+        'Building the page never writes a preference, whatever the query says');
+    $config = [];
+    $plugin->FilterAppDataPluginSection(true, true, $config);
+    $plugin->FilterAppDataPluginSection(false, false, $config);
+    $check($config === [], 'Administration and logged-out pages receive no preference');
     $actions->params = ['operation'=>'settings'];
     $check(isset($plugin->Feed()['error']), 'Feed endpoints require POST');
     echo "$count Feed checks passed; no mailbox access\n";

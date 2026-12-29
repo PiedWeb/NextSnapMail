@@ -55,6 +55,14 @@ class InstallationCheck(unittest.TestCase):
         self.write(self.root / 'version.php', "<?php $OC_VersionString = '35.0.0';")
         self.assertFalse(next(c for c in self.inspect()['checks'] if c['check'] == 'Nextcloud version')['ok'])
 
+    def test_patched_nextcloud_files_are_checked_too(self):
+        page = self.app / 'lib/Controller/PageController.php'
+        self.write(page, 'page')
+        self.release['core_patch']['app_files'] = {'lib/Controller/PageController.php': hashlib.sha256(b'page').hexdigest()}
+        self.assertTrue(self.inspect()['files_and_versions_match'])
+        page.write_text('upstream page')
+        self.assertFalse(self.inspect()['files_and_versions_match'])
+
     def test_app_update_can_remove_only_the_core_patch(self):
         self.core.write_text('unpatched new code')
         failures = [c['check'] for c in self.inspect()['checks'] if not c['ok']]

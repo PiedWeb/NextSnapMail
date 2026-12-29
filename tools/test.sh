@@ -11,9 +11,11 @@ php tests/account-unread-count-setting.php
 php tests/profile-recovery.php
 php tests/notification-sound-default.php
 php tests/system-folders.php
+php tests/startup.php
 node --test tests/account-url-context.mjs
 node --test tests/upstream-vacation.mjs
 node --test tests/system-folders.mjs
+node --test tests/startup.mjs
 node tests/account-unread-counts.mjs
 
 cd "$repo_root/packages/pied-web"

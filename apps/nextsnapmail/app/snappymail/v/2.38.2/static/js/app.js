@@ -1243,6 +1243,7 @@
 						if (2 === arrayLength(data)) {
 							themeStyle.textContent = data[1];
 							themeStyle.dataset.name = value;
+							elementById('app-theme-link')?.remove();
 							themeTrigger(SaveSettingStatus.Success);
 						}
 						clearTimer();
@@ -4466,19 +4467,47 @@
 		// Don't abort, read https://github.com/the-djmaze/snappymail/issues/487
 	//	abort(action, 0, 1);
 		const controller = new AbortController(),
-			signal = controller.signal;
+			signal = controller.signal,
+			send = () => rl.fetchJSON(sUrl, {signal: signal}, params),
+			// Boot may already have asked for this, and may know the previous answer
+			early = rl.startup?.take(action, params, sUrl),
+			settle = () => {
+				clearTimeout(controller.timeoutId);
+				oRequests[action] === controller && (oRequests[action] = null);
+			};
+		let answered = false;
+		rl.startup?.expect(action, params, sUrl);
 		oRequests[action] = controller;
 		// Currently there is no way to combine multiple signals, so AbortSignal.timeout() not possible
-		controller.timeoutId = timeout && setTimeout(() => abort(action, 'TimeoutError'), timeout);
-		return rl.fetchJSON(sUrl, {signal: signal}, params).then(data => {
-			abort(action, 0, 1);
+		// The same action can run more than once at a time, so each request ends its own timeout
+		controller.timeoutId = timeout && setTimeout(
+			() => controller.abort(new DOMException(action, 'TimeoutError')), timeout
+		);
+		jsonCallback && early?.cached.then(data =>
+			data && !answered && !signal.aborted && jsonCallback(data, true)
+		).catch(e => console.error(e));
+		return (early
+			? Promise.race([
+				early.fresh.catch(() => signal.aborted ? Promise.reject(signal.reason) : send()),
+				new Promise((resolve, reject) => signal.addEventListener('abort', () => reject(signal.reason)))
+			])
+			: send()
+		).then(data => {
+			answered = true;
+			settle();
+			rl.startup?.store(action, params, sUrl, data);
 			return jsonCallback ? jsonCallback(data) : Promise.resolve(data);
 		}).catch(err => {
-			clearTimeout(controller.timeoutId);
+			answered = true;
+			settle();
 			err.aborted = signal.aborted;
 			return Promise.reject(err);
 		});
 	};
+
+	// Third callback argument when an answer is the snapshot of a previous visit.
+	// The callback then runs a second time with the server's answer.
+	const STARTUP_SNAPSHOT = 'startup';
 
 	class FetchError extends Error
 	{
@@ -4548,7 +4577,7 @@
 			fetchJSON(sAction, getURL(sGetAdd),
 				sGetAdd ? null : (params || {}),
 				pInt(iTimeout ?? 30000),
-				async data => {
+				async (data, stale) => {
 					let iError = 0;
 					if (data) {
 	/*
@@ -4576,7 +4605,7 @@
 						 * This is an attempt to detect if the request comes from cache.
 						 * But when client has wrong date/time, it will fail.
 						 */
-						data?.epoch && data.epoch < Math.floor(start / 1000) - 60
+						stale ? STARTUP_SNAPSHOT : data?.epoch && data.epoch < Math.floor(start / 1000) - 60
 					);
 				}
 			)
@@ -4602,11 +4631,20 @@
 			return fetchJSON(action, url);
 		}
 
-		post(action, fTrigger, params, timeOut) {
+		/**
+		 * @param {Function=} fSnapshot receives the snapshot of a previous visit, before the answer
+		 */
+		post(action, fTrigger, params, timeOut, fSnapshot) {
 			this.setTrigger(fTrigger, true);
 			return fetchJSON(action, getURL(), params || {}, pInt(timeOut, 30000),
-				async data => {
-					abort(action, 0, 1);
+				async (data, stale) => {
+					if (stale) {
+						if (fSnapshot) {
+							this.setTrigger(fTrigger, false);
+							fSnapshot(data);
+						}
+						return;
+					}
 
 					if (!data) {
 						return Promise.reject(new FetchError(Notifications.JsonParse));
@@ -7201,6 +7239,8 @@ body > * {
 		MessagelistUserStore.loading(true);
 
 		let sGetAdd = '',
+			snapshotRows = '',
+			snapshotList = null,
 	//		folder = getFolderFromCacheList(folderName.fullName),
 			folder = getFolderFromCacheList(folderName),
 			folderETag = folder?.etag || '',
@@ -7212,8 +7252,48 @@ body > * {
 				sort: FolderUserStore.sortMode(),
 				search: MessagelistUserStore.listSearch()
 			},
+			updateFolder = (folderInfo, newMessages) => {
+				const folder = getFolderFromCacheList(folderInfo.name);
+				if (folder) {
+	//				folder.revivePropertiesFromJson(result);
+					folder.expires = Date.now();
+					folder.uidNext = folderInfo.uidNext;
+					folder.etag = folderInfo.etag;
+
+					if (null != folderInfo.totalEmails) {
+						folder.totalEmails(folderInfo.totalEmails);
+					}
+
+					if (null != folderInfo.unreadEmails) {
+						folder.unreadEmails(folderInfo.unreadEmails);
+					}
+
+					let flags = folderInfo.permanentFlags || [];
+					if (flags.includes('\\*')) {
+						/** Add Thunderbird labels */
+						let i = 6;
+						while (--i) {
+							flags.includes('$label'+i) || flags.push('$label'+i);
+						}
+						/** TODO: add others by default? */
+					}
+					folder.permanentFlags(flags.sort(baseCollator().compare));
+
+					MessagelistUserStore.notifyNewMessages(folder.fullName, newMessages);
+				}
+			},
+			rowsSignature = result => JSON.stringify([
+				result['@Collection'], result.totalEmails, result.totalThreads, result.limited, result.folder?.uidValidity
+			]),
 			fCallback = (iError, oData, bCached) => {
 				let error = '';
+				const rows = iError ? '' : (STARTUP_SNAPSHOT === bCached || snapshotRows) && rowsSignature(oData.Result);
+				if (rows && snapshotRows === rows && MessagelistUserStore() === snapshotList) {
+					// The first paint was exact: keep its rows, selection and scroll position
+					updateFolder(oData.Result.folder, oData.Result.newMessages);
+					MessagelistUserStore.error('');
+					return;
+				}
 				if (iError) {
 					if ('reload' != oData?.name) {
 						error = getNotification(iError);
@@ -7226,37 +7306,9 @@ body > * {
 				} else {
 					const collection = MessageCollectionModel.reviveFromJson(oData.Result, bCached);
 					if (collection) {
-						const
-							folderInfo = collection.folder,
-							folder = getFolderFromCacheList(folderInfo.name);
+						const folderInfo = collection.folder;
 						collection.folder = folderInfo.name;
-						if (folder && !bCached) {
-	//						folder.revivePropertiesFromJson(result);
-							folder.expires = Date.now();
-							folder.uidNext = folderInfo.uidNext;
-							folder.etag = folderInfo.etag;
-
-							if (null != folderInfo.totalEmails) {
-								folder.totalEmails(folderInfo.totalEmails);
-							}
-
-							if (null != folderInfo.unreadEmails) {
-								folder.unreadEmails(folderInfo.unreadEmails);
-							}
-
-							let flags = folderInfo.permanentFlags || [];
-							if (flags.includes('\\*')) {
-								/** Add Thunderbird labels */
-								let i = 6;
-								while (--i) {
-									flags.includes('$label'+i) || flags.push('$label'+i);
-								}
-								/** TODO: add others by default? */
-							}
-							folder.permanentFlags(flags.sort(baseCollator().compare));
-
-							MessagelistUserStore.notifyNewMessages(folder.fullName, collection.newMessages);
-						}
+						bCached || updateFolder(folderInfo, collection.newMessages);
 
 						MessagelistUserStore.count(collection.totalEmails);
 						MessagelistUserStore.listSearch(pString(collection.search));
@@ -7292,6 +7344,10 @@ body > * {
 
 						MessagelistUserStore(collection);
 						MessagelistUserStore.isIncomplete(false);
+						if (STARTUP_SNAPSHOT === bCached) {
+							snapshotRows = rows;
+							snapshotList = MessagelistUserStore();
+						}
 					} else {
 						MessagelistUserStore.count(0);
 						MessagelistUserStore([]);
@@ -8132,16 +8188,67 @@ body > * {
 		 */
 		loadFolders = fCallback => {
 	//		clearTimeout(this.foldersTimeout);
-			Remote.abort('Folders')
-				.post('Folders', FolderUserStore.foldersLoading)
-				.then(data => {
+			let snapshot = '';
+			const store = data => {
 					clearCache();
 					FolderCollectionModel.reviveFromJson(data.Result)?.storeIt();
+				};
+			Remote.abort('Folders')
+				.post('Folders', FolderUserStore.foldersLoading, null, undefined, data => {
+					snapshot = folderTreeSignature(data.Result);
+					store(data);
 					fCallback?.(true);
+				})
+				.then(data => {
+					if (!snapshot) {
+						store(data);
+						fCallback?.(true);
+					} else if (snapshot === folderTreeSignature(data.Result)) {
+						updateFolderCounters(data.Result);
+					} else {
+						// Folders changed since the previous visit
+						const current = FolderUserStore.currentFolderFullName();
+						store(data);
+						FolderUserStore.currentFolder(getFolderFromCacheList(current) || null);
+						current && !FolderUserStore.currentFolder()
+							&& hasher.replaceHash(mailBox(getFolderInboxName()));
+					}
 					// Repeat every 15 minutes?
 	//				this.foldersTimeout = setTimeout(loadFolders, 900000);
 				})
-				.catch(e => fCallback && setTimeout(fCallback, 1, false, e));
+				.catch(e => snapshot
+					? MessagelistUserStore.error(getErrorMessage(e.code, e))
+					: fCallback && setTimeout(fCallback, 1, false, e)
+				);
+		},
+
+		/**
+		 * Everything that shapes the folder list, without the counters
+		 */
+		folderTreeSignature = result => JSON.stringify([
+			result?.namespace, result?.capabilities, result?.systemFolders,
+			(result?.['@Collection'] || []).map(folder => {
+				folder = Object.assign({}, folder, {
+					// Activity markers, not structure
+					attributes: (folder.attributes || []).filter(name => !/^\\(un)?marked$/i.test(name))
+				});
+				['totalEmails', 'unreadEmails', 'etag', 'uidNext', 'uidValidity', 'highestModSeq', 'size', 'id']
+					.forEach(name => delete folder[name]);
+				return folder;
+			})
+		]),
+
+		updateFolderCounters = result => {
+			result['@Collection'].forEach(item => {
+				const folder = getFolderFromCacheList(item.fullName);
+				if (folder) {
+					item.etag && (folder.etag = item.etag);
+					null == item.totalEmails || folder.totalEmails(item.totalEmails);
+					null == item.unreadEmails || folder.unreadEmails(item.unreadEmails);
+				}
+			});
+			FolderUserStore.quotaUsage(result.quotaUsage);
+			FolderUserStore.quotaLimit(result.quotaLimit);
 		};
 
 	class FolderCollectionModel extends AbstractCollectionModel
@@ -9103,11 +9210,20 @@ body > * {
 
 	editIdentity = Identity => showScreenPopup(IdentityPopupView, [Identity]),
 
+	/**
+	 * Run work that no visible part of the first screen needs, once that screen is up
+	 */
+	afterStartup = (fn, delay) => setTimeout(() => window.requestIdleCallback
+		? requestIdleCallback(fn, { timeout: 2000 })
+		: fn(), delay),
+
 	loadAccountsAndIdentities = () => {
+		const starting = rl.startup?.accounts;
+
 		AccountUserStore.loading(true);
 		IdentityUserStore.loading(true);
 
-		Remote.request('AccountsAndIdentities', (iError, oData) => {
+		const store = (iError, oData) => {
 			AccountUserStore.loading(false);
 			IdentityUserStore.loading(false);
 
@@ -9118,7 +9234,8 @@ body > * {
 					: []
 				);
 				AccountUserStore.unshift(new AccountModel(SettingsGet('mainEmail'), '', false, SettingsGet('mainAccountHash')));
-				refreshAccountUnreadCounts();
+				// Every other mailbox costs its own IMAP login
+				starting ? afterStartup(refreshAccountUnreadCounts, 1200) : refreshAccountUnreadCounts();
 
 				items = oData.Result.Identities;
 				IdentityUserStore(isArray(items)
@@ -9131,7 +9248,15 @@ body > * {
 				const main = IdentityUserStore.main();
 				main && !main.exists() && setTimeout(()=>editIdentity(main), 1000);
 			}
-		});
+		};
+
+		if (starting) {
+			// Delivered with the page
+			rl.startup.accounts = null;
+			store(0, { Result: starting });
+		} else {
+			Remote.request('AccountsAndIdentities', store);
+		}
 	},
 
 	/**
@@ -16774,7 +16899,9 @@ body > * {
 		logout() {
 			Remote.request('Logout', (iError, data) =>
 				iError ? alert('Logout error: ' + getErrorMessage(iError, data))
-					: rl.logoutReload(Settings.app('customLogoutLink'))
+					: Promise.resolve(rl.startup?.clear()).finally(
+						() => rl.logoutReload(Settings.app('customLogoutLink'))
+					)
 			);
 		}
 
@@ -16846,8 +16973,23 @@ body > * {
 
 							setInterval(reloadTime, 60000);
 
-							PgpUserStore.init();
-							SMimeUserStore.loadCertificates();
+							// The mailbox itself never needs the keys: a message, the composer or
+							// the settings do, so load them for the first of those or once idle.
+							let keyringsLoaded = false;
+							const loadKeyrings = () => {
+								if (!keyringsLoaded) {
+									keyringsLoaded = true;
+									PgpUserStore.init();
+									SMimeUserStore.loadCertificates();
+								}
+							};
+							if (MessageUserStore.message() || arePopupsVisible() || location.hash.startsWith('#/settings')) {
+								loadKeyrings();
+							} else {
+								MessageUserStore.message.subscribe(message => message && loadKeyrings());
+								arePopupsVisible.subscribe(visible => visible && loadKeyrings());
+								afterStartup(loadKeyrings, 2500);
+							}
 
 							setTimeout(() => mailToHelper(SettingsGet('mailToEmail')), 500);
 						} else {

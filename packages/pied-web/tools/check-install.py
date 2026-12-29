@@ -37,10 +37,11 @@ def inspect(root, data, app, release):
     enabled = config.get('plugins', 'enabled_list', fallback='').strip('"\'')
     active = config.get('plugins', 'enable', fallback='').strip('"\'').lower()
     record('Plugin enabled', 'pied-web-ux' in [part.strip() for part in enabled.split(',')] and active in ['1', 'on', 'true', 'yes'], 'Only plugin activation was read; no configuration values are printed.')
+    # Engine files carry the SnappyMail version in their path, the Nextcloud ones do not
+    core = [(app / 'app/snappymail/v' / engine / path, expected) for path, expected in release['core_patch']['files'].items()]
+    core += [(app / path, expected) for path, expected in release['core_patch'].get('app_files', {}).items()]
     record('Core unread patch', engine == release['tested']['snappymail'] and all(
-        (app / 'app/snappymail/v' / engine / path).is_file()
-        and hashlib.sha256((app / 'app/snappymail/v' / engine / path).read_bytes()).hexdigest() == expected
-        for path, expected in release['core_patch']['files'].items()
+        path.is_file() and hashlib.sha256(path.read_bytes()).hexdigest() == expected for path, expected in core
     ), 'Optional patch fingerprint. A mismatch requires checking upstream PR #41, not blindly reapplying.')
     return {'release': release['version'], 'checks': checks, 'files_and_versions_match': all(c['ok'] for c in checks),
             'limitation': 'File checks do not prove UI/API compatibility. Run browser checks after upgrading.'}

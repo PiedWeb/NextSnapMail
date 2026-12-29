@@ -56,7 +56,8 @@
     let settingsReady = false, settingsLoading = false, settingsGeneration = 0;
     let listView, folderView, systemView, globalSection, globalStatus, globalRows, globalRefresh;
     let feedLink, feedItem, globalLink, globalItem, nativeInbox, accountSubscription, accountCount = 1;
-    let globalGeneration = 0, globalLoading = false, globalReloadPending = false, globalItems = [], globalAccounts = [];
+    let globalGeneration = 0, globalPending = false, globalReloadPending = false, globalParts = new Map();
+    let globalItems = [], globalAccounts = [];
     let workspace, persistTimer, globalLoaded = false, pendingRestore, pendingInboxReload = false;
 
     const currentEmail = () => String(value(systemView?.accountEmail) || window.rl?.settings?.get?.('Email') || '');
@@ -99,11 +100,20 @@
         remote.pwFeedScope = true;
     }
 
+    // Preferences delivered with the page. Each one answers a single first read:
+    // later reads must reach the server.
+    const startupState = window.rl?.pluginSettingsGet?.('pied-web-ux','startup') || {};
+    api.takeStartup = name => {
+        const state = startupState[name];
+        delete startupState[name];
+        return state && !state.error ? state : null;
+    };
+
     const requestPlugin = (params, callback) => {
         if (!window.rl?.pluginRemoteRequest) return callback(new Error('remote'));
-        window.rl.pluginRemoteRequest((code, data) => {
+        window.rl.pluginRemoteRequest((code, data, cached) => {
             const result = data?.Result;
-            code || !result || result.error ? callback(new Error(result?.error || 'feed')) : callback(null, result);
+            code || !result || result.error ? callback(new Error(result?.error || 'feed')) : callback(null, result, cached === 'startup');
         }, 'PiedWebFeed', params, 120000);
     };
 
@@ -128,9 +138,19 @@
                     lastFolder:isInbox(folder) ? '' : folder,lastAccountHash:accountHash()},() => {});
             },400);
         }
+        planGlobal();
         updateNavigation();
         renderGlobal();
         if (changed) notify();
+    };
+
+    // One request per mailbox: the slowest one no longer delays the others.
+    const globalRequests = () => (settings.globalAccounts?.length ? settings.globalAccounts : [''])
+        .map(account => account ? {operation:'global',account} : {operation:'global'});
+    // The next opening sends these while the scripts are still loading.
+    const planGlobal = () => {
+        if (settingsReady) window.rl?.startup?.remember?.('global',mode === 'global' && accountCount > 1
+            ? globalRequests().map(params => ({action:'PluginPiedWebFeed',params})) : []);
     };
 
     const reloadList = () => {
@@ -140,7 +160,7 @@
     };
     const selectView = next => {
         workspace?.reset();
-        const refreshGlobal = next === 'global' && globalLoaded && !globalLoading;
+        const refreshGlobal = next === 'global' && globalLoaded && !globalPending;
         setMode(next);
         if (!isInbox(currentFolder())) {
             const href = nativeInbox?.href;
@@ -190,8 +210,9 @@
         const root = vm.viewModelDom, list = root?.querySelector('.b-folders-system');
         if (!list || root.querySelector('.pw-feed-nav')) return;
         folderView = vm;
-        nativeInbox = [...list.querySelectorAll('a.selectable')].find(link => isInbox(folderName(link)))
-            || list.querySelector('a.selectable');
+        const findInbox = () => [...list.querySelectorAll('a.selectable')].find(link => isInbox(folderName(link)))
+            || list.querySelector('li:not(.pw-feed-nav) a.selectable');
+        nativeInbox = findInbox();
         if (!nativeInbox) return;
 
         const feedNav = document.createElement('li'); feedNav.className = 'pw-feed-nav';
@@ -201,6 +222,11 @@
         globalLink = document.createElement('a'); linkLabel(globalLink, t('Tous mes comptes', 'All my accounts'), 'global');
         globalNav.append(globalLink); globalItem = globalNav;
         list.prepend(feedNav);
+        // Rebuilding the native folders replaces their links and inserts them before foreign nodes
+        new MutationObserver(() => {
+            if (list.firstElementChild !== feedNav) list.prepend(feedNav);
+            if (!nativeInbox.isConnected) { nativeInbox = findInbox() || nativeInbox; updateNavigation(); }
+        }).observe(list,{childList:true});
         mountAccountEntry();
 
         feedLink.addEventListener('click', event => { event.preventDefault(); event.stopPropagation(); selectView('feed'); });
@@ -336,7 +362,7 @@
     const paintGlobal = (fresh = false) => {
         if (!globalRows) return;
         if (workspace) {
-            workspace.paint(sortedGlobal().filter(item => settings.showRead || rank(item)>0),globalAccounts,globalLoading,fresh);
+            workspace.paint(sortedGlobal().filter(item => settings.showRead || rank(item)>0),globalAccounts,globalLoading(),fresh);
             return;
         }
         globalRows.replaceChildren();
@@ -352,44 +378,79 @@
             globalRows.append(createGlobalRow(item));
         });
         const failed = globalAccounts.filter(account => account.error).length;
-        globalStatus.textContent = globalLoading ? t('Chargement des comptes…', 'Loading accounts…')
+        globalStatus.textContent = globalLoading() ? t('Chargement des comptes…', 'Loading accounts…')
             : failed ? t(`${failed} compte${failed > 1 ? 's' : ''} indisponible${failed > 1 ? 's' : ''}. Les autres restent affichés.`,
                 `${failed} account${failed > 1 ? 's are' : ' is'} unavailable. Other accounts remain visible.`)
             : items.length ? '' : t('Aucun message à afficher.', 'No messages to show.');
-        globalRefresh.disabled = globalLoading;
-        globalRefresh.setAttribute('aria-busy', String(globalLoading));
+        globalRefresh.disabled = globalLoading();
+        globalRefresh.setAttribute('aria-busy', String(globalLoading()));
+    };
+    const globalLoading = () => globalPending && !globalParts.size;
+    const collectGlobal = () => {
+        globalItems = [...globalParts.values()].flatMap(part => part.items);
+        globalAccounts = [...globalParts.values()].flatMap(part => part.accounts);
     };
     const loadGlobal = (force = false) => {
         if (!globalFeed()) return;
         if (workspace?.isSearch()) return workspace.refresh();
-        if (globalLoading) {
+        if (globalPending) {
             if (force) globalReloadPending = true;
             return;
         }
-        const version = ++globalGeneration;
-        globalLoading = true; paintGlobal();
-        requestPlugin({operation:'global'}, (failure, result) => {
-            if (version !== globalGeneration) return;
-            globalLoading = false;
+        const version = ++globalGeneration, requests = globalRequests();
+        const wanted = new Set(requests.map(params => params.account || ''));
+        for (const account of globalParts.keys()) if (!wanted.has(account)) globalParts.delete(account);
+        const firstLoad = !globalParts.size;
+        let remaining = requests.length, failures = 0, partial = 0;
+        const show = fresh => { clearTimeout(partial); partial = 0; collectGlobal(); paintGlobal(fresh); };
+        globalPending = true; collectGlobal(); paintGlobal();
+        globalRefresh.setAttribute('aria-busy','true');
+        const finish = () => {
+            globalPending = false;
             const reload = globalReloadPending;
             globalReloadPending = false;
-            if (failure || !Array.isArray(result?.items) || !Array.isArray(result?.accounts)) {
-                paintGlobal();
+            if (failures === requests.length && ![...globalParts.values()].some(part => part.items.length)) {
+                globalParts.clear();
+                show(false);
                 globalSection.dataset.state='error';
                 globalStatus.textContent = t('Le flux global est indisponible. Réessayez.', 'The global feed is unavailable. Try again.');
                 globalRefresh.disabled = false;
                 globalRefresh.setAttribute('aria-busy','false');
                 const recovery=globalSection.querySelector('.pw-global-recovery');
                 if(recovery){recovery.hidden=false;recovery.textContent=t('Réessayer','Try again');}
-                if (reload) loadGlobal();
-                return;
+            } else {
+                globalLoaded = true;
+                show(true);
+                if (pendingRestore) { void workspace?.restore(pendingRestore); pendingRestore = null; }
             }
-            globalItems = result.items;
-            globalAccounts = result.accounts;
-            globalLoaded = true;
-            paintGlobal(true);
-            if (pendingRestore) { void workspace?.restore(pendingRestore); pendingRestore = null; }
             if (reload) loadGlobal();
+        };
+        requests.forEach(params => {
+            const account = params.account || '';
+            requestPlugin(params,(failure,result,cached) => {
+                if (version !== globalGeneration) return;
+                const valid = !failure && Array.isArray(result?.items) && Array.isArray(result?.accounts);
+                if (cached) {
+                    // The previous visit's rows, shown until this mailbox answers.
+                    if (!valid || globalParts.has(account)) return;
+                    globalParts.set(account,{items:result.items,accounts:result.accounts});
+                    if (!partial) partial = setTimeout(() => show(false));
+                    return;
+                }
+                const known = globalParts.get(account);
+                if (!valid) {
+                    ++failures;
+                    // Keep the last rows of an unreachable mailbox and say so.
+                    if (known) known.accounts = known.accounts.map(entry => ({...entry,error:'mail'}));
+                    else if (account) globalParts.set(account,{items:[],accounts:[{hash:account,email:'',name:'',error:'mail'}]});
+                } else if (known?.items.length && result.accounts.some(entry => entry.error)) {
+                    known.accounts = result.accounts;
+                } else globalParts.set(account,{items:result.items,accounts:result.accounts});
+                if (!--remaining) finish();
+                // Only the very first visit has nothing to show yet: do not make it
+                // wait for the slowest mailbox.
+                else if (firstLoad && !partial) partial = setTimeout(() => show(false),400);
+            });
         });
     };
     const mountGlobal = vm => {
@@ -434,7 +495,7 @@
         globalSection.hidden = !globalFeed();
         listView.viewModelDom.classList.toggle('pw-workspace-visible',!globalSection.hidden);
         globalRefresh.hidden=globalSection.hidden;
-        if (!globalSection.hidden && !workspace?.isSearch() && (force || (!globalLoaded && !globalLoading))) loadGlobal(force);
+        if (!globalSection.hidden && !workspace?.isSearch() && (force || (!globalLoaded && !globalPending))) loadGlobal(force);
     }
 
     const updateAccountCount = () => {
@@ -564,7 +625,8 @@
         if (settingsLoading) return;
         const version = ++settingsGeneration, hadStoredMode = !!validMode(getSession(stateKey())) || !!validMode(getDurable(stateKey()));
         settingsLoading = true; updateSettingsForm();
-        requestPlugin({operation:'settings'}, (failure, result) => {
+        const delivered = api.takeStartup('Feed');
+        const apply = (failure, result) => {
             if (version !== settingsGeneration) return;
             settingsLoading = false;
             if (failure) {
@@ -586,14 +648,16 @@
                     // The bootstrap request may have started while Feed was the
                     // provisional mode. Reload once without its marker when the
                     // saved opening view is the native Inbox.
-                    if (opening === 'inbox') {
+                    if (opening === 'inbox' && !delivered) {
                         if (listView && isInbox(currentFolder())) reloadList();
                         else pendingInboxReload = true;
                     }
                 }
             }
+            planGlobal();
             updateAccountCount(); updateSettingsForm(); notify(); renderGlobal();
-        });
+        };
+        if (delivered) apply(null,delivered); else requestPlugin({operation:'settings'},apply);
     };
 
     api.feed = {

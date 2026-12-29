@@ -139,6 +139,19 @@ final class PiedWebUnreadOrder
             }
         }
 
+        return self::state($settings);
+    }
+
+    /** Read-only state for the page itself. */
+    public static function startup($actions): ?array
+    {
+        $account = $actions->getAccountFromToken(false);
+        $settings = $account ? $actions->SettingsProvider(true)->Load($account) : null;
+        return $settings ? self::state($settings) : null;
+    }
+
+    private static function state($settings): array
+    {
         $behavior = (int) $settings->GetConf(self::BEHAVIOR_SETTING, 1);
         return [
             'enabled' => (bool) $settings->GetConf(self::SETTING, true),

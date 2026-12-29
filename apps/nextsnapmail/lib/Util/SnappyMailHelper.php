@@ -244,6 +244,12 @@ class SnappyMailHelper
 		return [$sUID, '', ''];
 	}
 
+	/** Address of the embedded page, which also serves its assets */
+	public static function getPageUrl() : string
+	{
+		return \OC::$server->get(\OCP\IURLGenerator::class)->linkToRoute('nextsnapmail.page.index');
+	}
+
 	public static function getAppUrl() : string
 	{
 		return \OC::$server->get(\OCP\IURLGenerator::class)->linkToRoute('nextsnapmail.page.appGet');
