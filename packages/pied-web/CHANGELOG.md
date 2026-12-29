@@ -1,5 +1,12 @@
 # Releases
 
+## 1.10.47.1 — 2026-12-29
+
+- Show the mailbox before the interface scripts of Nextcloud run. The messages of the
+  previous visit are painted as soon as the page arrives.
+- Reserve the place of the application launcher from the first paint, and keep the
+  Nextcloud colours on the loading screen.
+
 ## 1.10.47 — 2026-12-29
 
 - Open the mailbox much faster. The page now carries the account, its identities

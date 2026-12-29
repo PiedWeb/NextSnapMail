@@ -1,5 +1,5 @@
 {
-  "version": "1.10.47",
+  "version": "1.10.47.1",
   "tested": {
     "nextcloud": "35.0.2",
     "nextsnapmail": "0.1.20",
@@ -19,7 +19,7 @@
     "plugin/pied-web-ux/UnreadDrafts.php": "618edb04b96eb01c7f0db2088765472122e3a67149559370d3525be0cfcbda18",
     "plugin/pied-web-ux/UnreadOrder.php": "62cae1009f2e24f0f8cc50389624707f3c246ae855bb86d24f6750d398dd3af0",
     "plugin/pied-web-ux/address-actions.js": "8e232a0d2dfde8855453727ee933aa344a6c32f8a6ec73b3d78e9b612a99d1d5",
-    "plugin/pied-web-ux/app-shell.js": "1b43b9e508e51920ec4faceff3db8e4c5ed55a1137a2b6adf96b0a93e490b253",
+    "plugin/pied-web-ux/app-shell.js": "411e8162550d5f10a4c31773a87b359f40f8f8781aa34c40f0e29ec6257138a5",
     "plugin/pied-web-ux/attachment-images.js": "f9c820b36198ede4364baeaa2a3cf546cfbb062e237b010e0528abc922c5d1ff",
     "plugin/pied-web-ux/background-send.js": "21860056540c5799dce95733cf2db8c90419a20a3b32be1c03ca6400fda0d7f1",
     "plugin/pied-web-ux/composer-icons.js": "753d6dabf52c9bd6fe9c8675eba0e267d1c2eb84c4a4b2ebf38104b0b46307e0",
@@ -28,7 +28,7 @@
     "plugin/pied-web-ux/composer-toolbar.js": "c111747264eb703db43e8a56e1057c5c12ab47838e7c66dacd38410afa23fab4",
     "plugin/pied-web-ux/conversation-thread.js": "7f7c833b918b8ea6042edd1b9c56dcf493b5c5a5ad1cb954b8db711b077fa630",
     "plugin/pied-web-ux/feed-workspace.js": "854609f27b96ffeddf732e2af51b17d7c776dd749fd57cf95fe4e3128d8f39fc",
-    "plugin/pied-web-ux/feed.js": "2fbf46110519be07612ab6c0b7045a939f73f6919f1a95f0de745d8a5191b1af",
+    "plugin/pied-web-ux/feed.js": "e624b04a3f765bac93c27fe3cb5f1a073e8c5efc132dfa44a5301415fbd5c169",
     "plugin/pied-web-ux/filtered-selection.js": "0b0cde15c278a45b7174fbc3e530255a994f99aedc3239af165af70d320d3282",
     "plugin/pied-web-ux/folder-rail.js": "0a34116a5eded38ce681b6a5b24f94b7bda9ba7d2c36d5a916091e9f149d63b4",
     "plugin/pied-web-ux/image-compression-license.txt": "6aeb9cd1549315900b91eea89819e509818c733ea3040d59d67041c168703694",
@@ -36,7 +36,7 @@
     "plugin/pied-web-ux/image-tools.js": "e544a882f29a564f66a7850e9c84c1e924906b626d1de77af4b9d43533055a1b",
     "plugin/pied-web-ux/image-vendor.js": "932300633c9ef37f3327dce92e5f55f370bbbc406357f10babd988bfd95f82bb",
     "plugin/pied-web-ux/inbox-conversations.js": "f136d38aedde33a9b19de14308223830b2afa815fe002f698b1ab789602d0140",
-    "plugin/pied-web-ux/index.php": "8befb1186bf0bc3bb56bd88dafc461c214d856d83d9394baac4af48d041de098",
+    "plugin/pied-web-ux/index.php": "5ff2f113b0804d5cc30042f9e039552098e9dba9a29dd2ecf0ef6bbd4d5419d9",
     "plugin/pied-web-ux/inline-reply.js": "b93438b2bc79448b44261740f5f82cd5ba133e90d30ccdfe3696c0e65aaa08ff",
     "plugin/pied-web-ux/interface-comfort.js": "46055d544496cb8dd82bb50ec48cac52a08e81f50d86665b8554df8b093afa27",
     "plugin/pied-web-ux/keyboard-help.js": "72917a4e0dea702eb59370cfeeae71599fb7384674a9134dbfa5329400e4e3e8",
@@ -63,7 +63,7 @@
     "plugin/pied-web-ux/squire-next-vendor.js": "2fc7ce78b2e3a73bc81d3d143725fea4e424a778434f5982d53db233599ab981",
     "plugin/pied-web-ux/squire-next.js": "939b24b5d857593bbbc150be24535b28b2701909c4abe40453689dec808a96d4",
     "plugin/pied-web-ux/squire-source.json": "cfc21302bd1e07c434164963622b90fb587e864c830377ac3b128a2878151b6c",
-    "plugin/pied-web-ux/studio.js": "f527fabc7134375717fd81cd131661b89934668fc09ed3de4e53237dafd05403",
+    "plugin/pied-web-ux/studio.js": "505abc61ef3935bc0e944190904320dcc10854b8054a13e75d1483ee1ca078d7",
     "plugin/pied-web-ux/unread-drafts.js": "18c3393a6d66b3484e86009c80d0f93d19595bcb109aa522ea71807d5acf33c7",
     "plugin/pied-web-ux/unread-order.js": "6c1a0a7e74f478a7c19bccd8613325850fdbd239d194f37ef930360159c7c3b6",
     "plugin/pied-web-ux/ux.css": "6a1e81ac4adaee2a1cb31944cd90bac57b85116551bcbca88239520cbce4fb35",
@@ -90,18 +90,19 @@
       "app/libraries/RainLoop/Actions/Themes.php": "717f8524aa3e5afcddc6590017771bb7377e8398f7820ed393eacd3ed7e19b61",
       "app/libraries/RainLoop/Actions/User.php": "f6bdfc6d83736d24214a8fb31568065808a38adc3836e0fcc3d7392d0f70449e",
       "app/libraries/RainLoop/Actions/UserAuth.php": "2bd65337fc6f1dc7ea7f93f9104ed9d5fe8bf683fdf1ec7dd92abd7a1a0422d9",
-      "app/libraries/RainLoop/ServiceActions.php": "1f074d47d558504ac075033c01e123b393686ed2ec8303e74af8f920242522a5",
-      "static/js/app.js": "30627f8283cc68af866495c45d092341b58d18f19ba66c93e07087d6605453d8",
-      "static/js/boot.js": "b01e87f63310e0b4a28b490aed0068544fb49de62a91e4239f866f32582940f3",
-      "static/js/min/app.min.js": "b5870f3231286eb82425ebe208bc3ae40c367488649da18b22fdb778365ddce3",
-      "static/js/min/app.min.js.br": "891a307068ce719b1922aadde024b7f7b7735d7fe4f80fe20fda39f217a3127f",
-      "static/js/min/app.min.js.gz": "a844db08ce6f8ef44717f5f01ef7b3c07b8e1276a582f780f3039723461391be",
-      "static/js/min/boot.min.js": "be0226d4173d6efe551d4202c15047d272b71aeb4cd43c5a15cecec0b23b9083"
+      "app/libraries/RainLoop/ServiceActions.php": "5b007960fe4f1edc87b16a7eb4bc14dbc5cdb44e120c106a1782bdfdb774d64b",
+      "static/js/app.js": "b2430bc0002fc9327450f1056da83ab665c6ee6b4ced265ceb9c0c1291d7d6e7",
+      "static/js/boot.js": "53db0f8207fb443109a7870328a1625637556636dbfac88e500da029556d4d35",
+      "static/js/hold.js": "615ad2600692ba9b6e1aa5551b43bb0860983697fdd6cf6e7d763ca2dd226513",
+      "static/js/min/app.min.js": "6d8f47609e2a40fc9c5de73944a29b6131da28b816eaa2e5f9a991dc1e22f7ec",
+      "static/js/min/app.min.js.br": "7e94469fc5a1e112840d843d698b4ab665ab8bebf081f0e8b30a5ef5e0794038",
+      "static/js/min/app.min.js.gz": "e6acd3e1f0ccd4935107de57f3b4439a4339be298219d13808855bf3fd925c75",
+      "static/js/min/boot.min.js": "56ed60bc5519c1d96281384347a6a4a870841bdec051d865d25b1a8af42f6e07"
     },
     "app_files": {
-      "lib/Controller/PageController.php": "e34f5544ce958a9a05c552edd2df647ec88aba6eeab72ee263f8325224fa5dd9",
+      "lib/Controller/PageController.php": "8483b2051463bcc0ef08ba56783f0eaad55c003adb9e01ac2abb8b7a3b4dd5e9",
       "lib/Util/SnappyMailHelper.php": "f9246341b14c0240f23a0ecae5f852fd30c33957751cbd91357a53b376f9ac5b",
-      "templates/index_embed.php": "83ca0d53d62245500a5d36b0b9a213940b346272946db3a4264f361f4affc89c"
+      "templates/index_embed.php": "b4910196edd9b0e735b95877948acd48f5a09efe803816cbd343d47d3f22db54"
     }
   }
 }

@@ -26,10 +26,14 @@ body.pw-mail-shell #header .app-menu__waffle svg {width:22px;height:22px;}
     // An earlier iframe-only integration can exist during a live upgrade.
     host.getElementById(style.id)?.remove(); host.head.append(style);
     let frame = 0;
+    // Nextcloud mounts its launcher after the mailbox. Reserve its place from the first
+    // paint, but give the header back if it never comes.
+    const launcher = () => header.querySelector('.app-menu__waffle')
+        || (host.readyState !== 'complete' && header.querySelector('#header-start__appmenu'));
     const sync = () => {
         frame = 0;
         const active = document.documentElement.classList.contains('pw-theme')
-            && !!host.querySelector('#content.app-nextsnapmail') && !!header.querySelector('.app-menu__waffle')
+            && !!host.querySelector('#content.app-nextsnapmail') && !!launcher()
             && !!document.getElementById('V-MailFolderList');
         host.body.classList.toggle('pw-mail-shell',active);
         if (document.documentElement.classList.contains('pw-mail-shell') !== active) {
@@ -54,6 +58,7 @@ body.pw-mail-shell #header .app-menu__waffle svg {width:22px;height:22px;}
     };
     watch();
     addEventListener('rl-view-model',schedule);
+    if (host.readyState !== 'complete') host.defaultView.addEventListener('load',schedule,{once:true});
     const dark = matchMedia('(prefers-color-scheme:dark)'); dark.addEventListener('change',schedule);
     addEventListener('pagehide',()=>{
         observer.disconnect(); cancelAnimationFrame(frame); frame=0; dark.removeEventListener('change',schedule);

@@ -528,8 +528,12 @@
                     let host=window;
                     try { if (parent.OC) host=parent; } catch (_) { /* Cross-origin host. */ }
                     const oc=host.OC;
-                    if (oc) {
-                        const path=typeof oc.generateUrl==='function' ? oc.generateUrl('/apps/contacts/')
+                    // The mailbox opens before Nextcloud's own scripts: its address tells the same.
+                    const own=host.document.querySelector('#content.app-nextsnapmail')
+                        && host.location.pathname.match(/^(.*)\/apps\/nextsnapmail(?:\/|$)/);
+                    if (oc || own) {
+                        const path=typeof oc?.generateUrl==='function' ? oc.generateUrl('/apps/contacts/')
+                            : own ? own[1]+'/apps/contacts/'
                             : (oc.webroot || '')+'/index.php/apps/contacts/';
                         cloudContacts=document.createElement('a');
                         cloudContacts.className='btn buttonContacts pw-cloud-contacts';

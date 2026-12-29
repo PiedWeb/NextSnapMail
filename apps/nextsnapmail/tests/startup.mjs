@@ -43,8 +43,8 @@ class Database {
   }
 }
 
-function boot({ page, storage = new Map, database = new Database, answer, location = '', assets = {} }) {
-  const calls = [], scripts = [], started = [], errors = [];
+function boot({ page, storage = new Map, database = new Database, answer, location = '', assets = {}, hidden = false }) {
+  const calls = [], scripts = [], started = [], errors = [], listeners = {}, written = [];
   const element = data => ({ dataset: data, hidden: false, append: value => errors.push(String(value)) });
   const elements = {
     'rl-app': element({ admin: '0' }),
@@ -78,10 +78,13 @@ function boot({ page, storage = new Map, database = new Database, answer, locati
     },
     document: {
       cookie: '',
+      visibilityState: hidden ? 'hidden' : 'visible',
+      currentScript: { nonce: 'fixture' },
+      write: html => written.push(html),
       location: { pathname: '/apps/nextsnapmail/', search: '', hash: location },
       getElementById: id => elements[id] || null,
       createElement: () => ({ remove() {} }),
-      addEventListener() {},
+      addEventListener: (type, fn) => { listeners[type] = fn; },
       head: { append: script => {
         scripts.push(script.src);
         queueMicrotask(() => {
@@ -93,7 +96,8 @@ function boot({ page, storage = new Map, database = new Database, answer, locati
   });
   context.window = context;
   vm.runInContext(bootSource, context);
-  return { rl: context.rl, calls, scripts, started, errors, storage, database, elements };
+  const app = () => { context.rl.app = { bootstart: () => started.push(context.rl) }; };
+  return { rl: context.rl, calls, scripts, started, errors, storage, database, elements, listeners, app, written };
 }
 
 const appData = {
@@ -117,31 +121,52 @@ async function firstVisit(shared) {
   return visit;
 }
 
-test('A page with its own AppData starts without asking for it', async () => {
-  const { calls, scripts, started } = boot({ page, assets: { theme: '/theme.css' } });
-  await tick(20);
-  assert.equal(calls.length, 0);
+test('A page with its own AppData opens as soon as its scripts have run', () => {
+  const { rl, calls, scripts, started, app } = boot({ page });
+  app();
+  rl.open();
+  // Synchronous: no timer or load event lets the scripts of Nextcloud run first
   assert.equal(started.length, 1);
   assert.equal(started[0].settings.get('accountHash'), hash);
-  // All of them are requested before any of them has answered
-  assert.deepEqual(scripts, ['/js/min/libs.min.js?v=1&v=1', '/js/min/app.min.js?v=1&v=1',
-    '/apps/nextsnapmail/?/Plugins/0/User/abc/', '/theme.css']);
+  assert.equal(calls.length, 0);
+  assert.deepEqual(scripts, [], 'the page contains the scripts itself');
 });
 
-test('A page without AppData requests it as before', async () => {
-  const { calls, started, rl } = boot({ answer: url => url.includes('AppData/main/') ? { ...appData, Auth: false } : null });
+test('A script of the page that fails is reported', () => {
+  const { rl, started, errors, listeners, app } = boot({ page });
+  app();
+  listeners.error({ target: { id: '', dataset: { rlStartup: '1' }, src: '/plugins.js' } });
+  listeners.error({ target: { id: '', dataset: {}, src: '/unrelated.png' } });
+  rl.open();
+  assert.equal(started.length, 0);
+  assert.deepEqual(errors, ['Failed loading /plugins.js']);
+});
+
+test('A page without AppData requests it, then loads its scripts in parallel', async () => {
+  const { calls, started, scripts, rl } = boot({
+    assets: { theme: '/theme.css' }, answer: url => url.includes('AppData/main/') ? { ...appData, Auth: false } : null
+  });
   await tick(20);
   assert.equal(calls.length, 1);
   assert.equal(started.length, 1);
+  assert.deepEqual(scripts, ['/js/min/libs.min.js?v=1&v=1', '/js/min/app.min.js?v=1&v=1',
+    '/apps/nextsnapmail/?/Plugins/0/User/abc/', '/theme.css']);
   // Nothing is kept for a visitor who is not logged in
   assert.equal(rl.startup.take('Folders', {}, ''), undefined);
 });
 
 test('A theme that cannot load does not prevent opening mail', async () => {
-  const { started, elements } = boot({ page, assets: { theme: '/theme.css', themeFails: true } });
+  const login = boot({ assets: { theme: '/theme.css', themeFails: true }, answer: () => ({ ...appData, Auth: false }) });
   await tick(20);
-  assert.equal(started.length, 1);
-  assert.equal(elements['app-theme-style'].dataset.name, undefined);
+  assert.equal(login.started.length, 1);
+  assert.equal(login.elements['app-theme-style'].dataset.name, undefined);
+  let removed = false;
+  const mailbox = boot({ page, assets: { theme: '/theme.css' } });
+  mailbox.app();
+  mailbox.listeners.error({ target: { id: 'app-theme-link', dataset: {}, remove: () => { removed = true; } } });
+  mailbox.rl.open();
+  assert.equal(mailbox.started.length, 1);
+  assert.ok(removed && undefined === mailbox.elements['app-theme-style'].dataset.name);
 });
 
 test('The next visit sends one batch at once and offers the previous answer', async () => {
@@ -162,6 +187,26 @@ test('The next visit sends one batch at once and offers the previous answer', as
   assert.deepEqual(JSON.parse(JSON.stringify(await early.cached)), list);
   assert.deepEqual(JSON.parse(JSON.stringify(await early.fresh)), list);
   assert.equal(next.rl.startup.take('MessageList', listParams, ''), undefined, 'an answer serves once');
+});
+
+test('The parser waits one round trip when the previous visit can be shown', async () => {
+  const shared = { storage: new Map, database: new Database };
+  const first = await firstVisit(shared);
+  first.app();
+  first.rl.open();
+  assert.deepEqual(first.written, [], 'a first visit has nothing to paint early');
+
+  const open = options => {
+    const visit = boot({ page, answer, ...shared, ...options });
+    visit.app();
+    visit.rl.open();
+    return visit.written;
+  };
+  const written = open({});
+  assert.equal(written.length, 1);
+  assert.match(written[0], /^<script nonce="fixture" src="\/js\/hold\.js\?\d+"><\/script>$/);
+  assert.deepEqual(open({ location: '#/settings/general' }), [], 'other addresses do not wait');
+  assert.deepEqual(open({ hidden: true }), [], 'a background tab paints nothing');
 });
 
 test('Other lists are never answered by the first one', async () => {

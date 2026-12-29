@@ -572,10 +572,12 @@ class ServiceActions
 
 	/**
 	 * AppData and account names for the embedded page, as JSON that is safe inside
-	 * a <script type="application/json"> element. Empty when nobody is logged in:
-	 * the client then requests AppData itself.
+	 * a <script type="application/json"> element, with the scripts to run in order.
+	 * Null when nobody is logged in: the client then requests AppData itself.
+	 *
+	 * @return array{Data: string, Scripts: string[]}|null
 	 */
-	public function startupData(string $sAccountContext) : string
+	public function startupData(string $sAccountContext, string $sPageUrl) : ?array
 	{
 		try {
 			$this->oActions->SetAccountContext(
@@ -588,14 +590,14 @@ class ServiceActions
 			$oMainAccount = $this->oActions->getMainAccountFromToken(false);
 			$oAccount = $oMainAccount ? $this->oActions->getAccountFromToken(false) : null;
 			if (!$oAccount) {
-				return '';
+				return null;
 			}
 			$aData = array(
 				'appData' => $this->oActions->AppData(false),
 				'accounts' => $this->oActions->DoAccountsAndIdentities()['Result'] ?? null
 			);
 			if (empty($aData['appData']['Auth'])) {
-				return '';
+				return null;
 			}
 			try {
 				// Encrypts the browser's copy of the last mailbox view. The browser
@@ -605,14 +607,25 @@ class ServiceActions
 			} catch (\Throwable $oException) {
 				// Snapshots are optional
 			}
-			return \strtr(Utils::jsonEncode($aData), array(
-				'<' => '\\u003C',
-				'>' => '\\u003E',
-				'&' => '\\u0026'
-			));
+			// Same addresses as start() in boot.js
+			$sLibs = $aData['appData']['StaticLibsJs'];
+			$sLibs .= (\str_contains($sLibs, '?') ? '&' : '?') . 'v='
+				. \rawurlencode($aData['appData']['System']['assetVersion'] ?? APP_VERSION);
+			$aScripts = array($sLibs, \str_replace('/libs.', '/app.', $sLibs));
+			if (!empty($aData['appData']['PluginsLink'])) {
+				$aScripts[] = $sPageUrl . '?/' . $aData['appData']['PluginsLink'];
+			}
+			return array(
+				'Data' => \strtr(Utils::jsonEncode($aData), array(
+					'<' => '\\u003C',
+					'>' => '\\u003E',
+					'&' => '\\u0026'
+				)),
+				'Scripts' => $aScripts
+			);
 		} catch (\Throwable $oException) {
 			$this->Logger()->WriteExceptionShort($oException);
-			return '';
+			return null;
 		}
 	}
 

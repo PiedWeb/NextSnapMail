@@ -30,6 +30,7 @@ namespace RainLoop {
         public array $linked = [];
         public string $context = '';
         public bool $failing = false;
+        public string $pluginsLink = 'Plugins/0/User/abc/';
         public function __construct() { $this->plugins = new Plugins\Manager; $this->logger = new \MailSo\Log\Logger; }
         public function Plugins(): Plugins\Manager { return $this->plugins; }
         public function Logger(): \MailSo\Log\Logger { return $this->logger; }
@@ -48,7 +49,8 @@ namespace RainLoop {
         }
         public function AppData(bool $admin): array {
             if ($this->failing) throw new \RuntimeException('AppData');
-            return ['Auth' => true, 'accountHash' => $this->getAccountFromToken()->Hash(), 'title' => "</script><script>alert('&')</script>"];
+            return ['Auth' => true, 'StaticLibsJs' => '/js/min/libs.min.js?v=1', 'PluginsLink' => $this->pluginsLink,
+                'System' => ['assetVersion' => '2'], 'accountHash' => $this->getAccountFromToken()->Hash(), 'title' => "</script><script>alert('&')</script>"];
         }
         public function DoAccountsAndIdentities(): array { return ['Result' => ['Accounts' => []]]; }
     }
@@ -97,29 +99,34 @@ namespace {
     }
 
     // Page data
+    $page = fn(string $context) => $service->startupData($context, '/apps/nextsnapmail/');
+    $json = fn(string $context) => \json_decode($page($context)['Data'], true);
     $main = \str_repeat('a', 40);
     $work = \str_repeat('b', 40);
-    $check('' === $service->startupData(''), 'A logged-out page carries nothing');
+    $check(null === $page(''), 'A logged-out page carries nothing');
     $actions->main = new StartupAccount($main);
     $actions->linked = [$work => new StartupAccount($work)];
-    $json = $service->startupData('');
-    $data = \json_decode($json, true);
-    $check(!\preg_match('/[<>&]/', $json) && "</script><script>alert('&')</script>" === $data['appData']['title'],
+    $data = $json('');
+    $check(!\preg_match('/[<>&]/', $page('')['Data']) && "</script><script>alert('&')</script>" === $data['appData']['title'],
         'The JSON cannot leave its script element and keeps its values');
     $check($main === $data['appData']['accountHash'] && 32 === \strlen(\base64_decode($data['cacheKey'], true)),
         'The page describes the main account and carries a 256-bit key');
-    $linked = \json_decode($service->startupData($work), true);
+    $linked = $json($work);
     $check($work === $linked['appData']['accountHash'] && $linked['cacheKey'] !== $data['cacheKey'],
         'The address selects the linked account, which has its own key');
-    $check($data['cacheKey'] === \json_decode($service->startupData(''), true)['cacheKey'], 'The key is stable between visits');
+    $check($data['cacheKey'] === $json('')['cacheKey'], 'The key is stable between visits');
     $actions->main = new StartupAccount($main, 'other');
-    $check($data['cacheKey'] !== \json_decode($service->startupData(''), true)['cacheKey'], 'Another secret gives another key');
+    $check($data['cacheKey'] !== $json('')['cacheKey'], 'Another secret gives another key');
     foreach ([\str_repeat('c', 40), '../' . $work, $work . "\n"] as $context) {
-        $check($main === \json_decode($service->startupData($context), true)['appData']['accountHash'],
+        $check($main === $json($context)['appData']['accountHash'],
             'An unknown or malformed account opens the main one');
     }
+    $check(['/js/min/libs.min.js?v=1&v=2', '/js/min/app.min.js?v=1&v=2', '/apps/nextsnapmail/?/Plugins/0/User/abc/'] === $page('')['Scripts'],
+        'Libraries, application and plugins are listed in their order');
+    $actions->pluginsLink = '';
+    $check(2 === \count($page('')['Scripts']), 'Plugins are optional');
     $actions->failing = true;
-    $check('' === $service->startupData('') && 1 === \count($actions->logger->errors),
+    $check(null === $page('') && 1 === \count($actions->logger->errors),
         'A failure is logged and leaves the page usable');
     echo "$count startup checks passed\n";
 }

@@ -4298,7 +4298,7 @@
 						vmScreen.onBuild?.();
 					}
 
-					setTimeout(() => {
+					const show = () => {
 						// hide screen
 						currentScreen && !isSameScreen && hideScreen(currentScreen);
 						// --
@@ -4320,7 +4320,9 @@
 						// --
 
 						vmScreen.__cross?.parse(subPart);
-					}, 1);
+					};
+					// At startup a timer would let the scripts of Nextcloud run before the mailbox shows
+					currentScreen ? setTimeout(show, 1) : show();
 				}
 			}
 		};
@@ -4374,14 +4376,15 @@
 			const cross = new Crossroads();
 			cross.addRoute(/^([^/]*)\/?(.*)$/, screenOnRoute);
 
+			// The first screen shows synchronously, so its container comes first
+			const c = elementById('rl-content'), l = elementById('rl-loading');
+			c && (c.hidden = false);
+			l?.remove();
+
 			hasher.add(cross.parse.bind(cross));
 			hasher.init();
 
 			setTimeout(() => $htmlCL.remove('rl-started-trigger'), 100);
-
-			const c = elementById('rl-content'), l = elementById('rl-loading');
-			c && (c.hidden = false);
-			l?.remove();
 		},
 
 		/**
@@ -7047,7 +7050,14 @@ body > * {
 		},
 		disableAutoSelect = ko.observable(false).extend({ falseTimeout: 500 });
 
-	const MessagelistUserStore = ko.observableArray().extend({ debounce: 0 });
+	const MessagelistUserStore = ko.observableArray();
+
+	// One notification for all the changes of an action. The first list goes without it:
+	// at startup that timer would only fire after the scripts of Nextcloud.
+	let debounceList = () => {
+		debounceList = null;
+		MessagelistUserStore.extend({ debounce: 0 });
+	};
 
 	addObservablesTo(MessagelistUserStore, {
 		count: 0,
@@ -7356,6 +7366,7 @@ body > * {
 					MessagelistUserStore.loading(false);
 				}
 				MessagelistUserStore.error(error);
+				debounceList?.();
 			};
 
 		if (AppUserStore.threadsAllowed() && SettingsUserStore.useThreads()) {

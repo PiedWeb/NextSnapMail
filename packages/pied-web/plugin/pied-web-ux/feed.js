@@ -434,7 +434,9 @@
                     // The previous visit's rows, shown until this mailbox answers.
                     if (!valid || globalParts.has(account)) return;
                     globalParts.set(account,{items:result.items,accounts:result.accounts});
-                    if (!partial) partial = setTimeout(() => show(false));
+                    // Complete: paint now, a timer would wait for the scripts of Nextcloud
+                    if (globalParts.size === requests.length) show(false);
+                    else if (!partial) partial = setTimeout(() => show(false));
                     return;
                 }
                 const known = globalParts.get(account);

@@ -153,8 +153,9 @@ class PageController extends Controller
 		$sAppJsMin = $oConfig->Get('debug', 'javascript', false) ? '' : '.min';
 		$sAppCssMin = $oConfig->Get('debug', 'css', false) ? '' : '.min';
 		// Resolves the account of this tab: language and theme below depend on it
-		$sStartupData = $bAdmin ? '' : $oServiceActions->startupData(
-			\is_string($_GET['account'] ?? null) ? $_GET['account'] : ''
+		$sPageUrl = SnappyMailHelper::normalizeUrl(SnappyMailHelper::getPageUrl());
+		$aStartup = $bAdmin ? null : $oServiceActions->startupData(
+			\is_string($_GET['account'] ?? null) ? $_GET['account'] : '', $sPageUrl
 		);
 		$sLanguage = $oActions->GetLanguage(false);
 		$sMainCssFile = 'css/' . ($bAdmin ? 'admin' : 'app') . $sAppCssMin . '.css';
@@ -180,17 +181,17 @@ class PageController extends Controller
 			'BaseLanguage' => $oActions->compileLanguage($sLanguage, $bAdmin),
 			'BaseAppBootCss' => \file_get_contents(APP_VERSION_ROOT_PATH.'static/css/boot'.$sAppCssMin.'.css'),
 			'BaseAppThemeName' => \htmlspecialchars($sTheme, ENT_QUOTES|ENT_IGNORE, 'UTF-8'),
-			// boot.js links the mailbox stylesheet: the browser keeps it between visits
+			// The browser keeps the mailbox stylesheet between visits
 			'BaseAppThemeCssLink' => $bAdmin ? '' : \htmlspecialchars(
-				SnappyMailHelper::normalizeUrl(SnappyMailHelper::getPageUrl())
-				. '?/Css/0/User/-/' . \strtr($sTheme, [' ' => '%20'])
+				$sPageUrl . '?/Css/0/User/-/' . \strtr($sTheme, [' ' => '%20'])
 				. '/-/' . $oActions->themeCssHash($sTheme) . '/', ENT_QUOTES|ENT_IGNORE, 'UTF-8'),
 			'BaseAppThemeCss' => $bAdmin ? \preg_replace(
 				'/\\s*([:;{},]+)\\s*/s',
 				'$1',
 				$oActions->compileCss($sTheme, $bAdmin)
 			) : '',
-			'StartupData' => $sStartupData
+			'StartupData' => $aStartup['Data'] ?? '',
+			'StartupScripts' => $aStartup['Scripts'] ?? []
 		];
 
 //		\OCP\Util::addScript('nextsnapmail', '../app/snappymail/v/'.APP_VERSION.'/static/js'.($sAppJsMin ? '/min' : '').'/boot'.$sAppJsMin);

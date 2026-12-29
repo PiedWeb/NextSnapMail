@@ -308,6 +308,9 @@ rl.startup = (() => {
 		/** Accounts and identities, delivered with the page */
 		accounts: page.accounts,
 
+		/** Whether an earlier visit can show something at once */
+		planned: !!plans[routeOf(doc.location.hash)]?.list,
+
 		/** Send what this address needed last time */
 		send: () => {
 			const plan = plans[routeOf(doc.location.hash)] || {},
@@ -391,12 +394,49 @@ const loadTheme = () => new Promise(resolve => {
 	style.before(link);
 });
 
+/**
+ * The deferred scripts of Nextcloud start when the parser ends, and then no frame is
+ * painted for several hundred milliseconds. A small uncached script keeps the parser
+ * waiting for one round trip, during which the snapshots reach the screen.
+ */
+const holdParser = nonce => doc.write('<script nonce="' + nonce + '" src="'
+	+ page.appData.StaticLibsJs.replace(/(min\/)?libs(\.min)?\.js.*$/, 'hold.js?') + Date.now() + '"></' + 'script>');
+
+/**
+ * The page of a logged-in user contains the theme and the scripts as elements that
+ * block the parser. They run before the deferred scripts of Nextcloud, which would
+ * otherwise keep the browser busy first. The page calls rl.open() after the last one.
+ */
+const startPage = () => {
+	const nonce = doc.currentScript?.nonce;
+	let failed = '';
+	RL_APP_DATA = page.appData;
+	doc.addEventListener('error', event => {
+		const element = event.target;
+		if ('app-theme-link' === element.id) {
+			// The application then requests the theme itself
+			element.remove();
+			delete doc.getElementById('app-theme-style').dataset.name;
+		} else if (element.dataset?.rlStartup) {
+			failed = failed || element.src;
+		}
+	}, true);
+	rl.open = () => {
+		if (failed || !rl.app) {
+			showError('Failed loading ' + (failed || 'the application'));
+		} else {
+			rl.app.bootstart();
+			rl.startup.planned && 'visible' === doc.visibilityState && holdParser(nonce);
+		}
+	};
+	rl.startup.send();
+};
+
 const start = appData => {
 	RL_APP_DATA = appData;
 	const assetVersion = encodeURIComponent(appData.System.assetVersion || appData.System.version),
 		url = appData.StaticLibsJs + (appData.StaticLibsJs.includes('?') ? '&' : '?') + 'v=' + assetVersion,
 		cb = () => rl.app.bootstart();
-	rl.startup.send();
 	Promise.all([
 		loadScript(url, true),
 		loadScript(url.replace('/libs.', `/${admin?'admin':'app'}.`), true),
@@ -419,7 +459,7 @@ if (!navigator.cookieEnabled) {
 	toggle(eId('BadBrowser'));
 } else {
 	page.appData
-		? start(page.appData)
+		? startPage()
 		: rl.fetchJSON(qUri(`${admin ? 'Admin' : ''}AppData/${accountContext()}/${Math.random().toString().slice(2)}/`))
 			.then(start)
 			.catch(e => showError(e));

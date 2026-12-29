@@ -16,16 +16,22 @@ message was 2.5 s, with peaks at 4 s.
    `Plugins['pied-web-ux'].startup`. `PiedWebUx.takeStartup(name)` gives each one once:
    later reads go to the server. A logged-out page carries nothing, and `boot.js` then
    requests AppData as before.
-2. **Scripts and theme load in parallel.** They still run in order. The theme is a
-   versioned stylesheet that stays in the browser cache; `themeCssHash()` changes with the
-   plugins and with the theme file.
+2. **The mailbox runs before Nextcloud's own scripts.** The page prints the theme and the
+   three scripts as parser-blocking elements after `boot.js`, then calls `rl.open()`. The
+   browser downloads them in parallel and runs them in order. Nextcloud's scripts are
+   deferred: they start when the parser ends and block painting for 250 to 500 ms. The
+   theme is a versioned stylesheet that stays in the browser cache; `themeCssHash()`
+   changes with the plugins and with the theme file.
 3. **One early request.** `boot.js` sends the `Batch` action (`Folders` and `MessageList`
    only) while the scripts load. The plan of what to send is learned from the previous
    visit and kept per account and per address in `localStorage`.
 4. **Snapshots.** The last answers of the planned requests are kept in IndexedDB. The
    application paints them, then applies the server's answer. Identical rows are left in
    place, with their selection and scroll position.
-5. **The rest waits.** OpenPGP and S/MIME keys load on the first opened message, the first
+5. **One painted frame.** When a snapshot can be shown, `holdParser()` adds one tiny
+   uncached script (`static/js/hold.js`). Its round trip keeps the parser waiting while
+   the mailbox reaches the screen.
+6. **The rest waits.** OpenPGP and S/MIME keys load on the first opened message, the first
    popup or once idle. Unread counts of other accounts follow the first screen.
 
 ## Rules
@@ -36,6 +42,10 @@ message was 2.5 s, with peaks at 4 s.
   only an authenticated page. It must never be stored in the browser.
 - A snapshot is bound to its account, request parameters and release, and expires after
   seven days. `rl.startup.clear()` erases everything on logout.
+- Between `rl.open()` and the first rows, use no timer and no rate-limited observable:
+  each one hands the browser back to Nextcloud's scripts. The first screen and the first
+  list therefore skip them (`screenOnRoute()`, `debounceList()`).
+- `window.OC` does not exist yet when the mailbox opens. Read it on use, never on mount.
 - `Batch` accepts read actions only. Do not add a write action to it.
 - A plugin declares its own Inbox requests with `rl.startup.remember(group, requests)`.
 
