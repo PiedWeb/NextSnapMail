@@ -12,6 +12,11 @@ const bootSource = readFileSync(
 const hash = 'a'.repeat(40);
 const cacheKey = Buffer.alloc(32, 7).toString('base64');
 const tick = (ms = 0) => new Promise(resolve => setTimeout(resolve, ms));
+/** Encryption takes as long as it takes */
+const stored = async (database, count) => {
+  for (let i = 0; i < 400 && database.rows.size < count; i++) await tick(5);
+  assert.equal(database.rows.size, count);
+};
 
 // Only what the snapshots use: get, put, clear and a cursor
 class Database {
@@ -117,7 +122,7 @@ async function firstVisit(shared) {
   visit.rl.startup.expect('MessageList', listParams, '');
   visit.rl.startup.store('Folders', {}, '', folders);
   visit.rl.startup.store('MessageList', listParams, '', list);
-  await tick(20);
+  await stored(shared.database, 2);
   return visit;
 }
 
@@ -261,7 +266,7 @@ test('A plugin can declare its own Inbox requests', async () => {
   const params = { operation: 'global', account: hash }, data = { Result: { items: [1], accounts: [] } };
   first.rl.startup.remember('global', [{ action: 'PluginPiedWebFeed', params }]);
   first.rl.startup.store('PluginPiedWebFeed', params, '', data);
-  await tick(20);
+  await stored(shared.database, 3);
   const next = boot({ page, ...shared, answer: (url, body) => 'PluginPiedWebFeed' === body.Action ? data : answer(url, body) });
   assert.deepEqual(next.calls.map(call => call.body.Action), ['Batch', 'PluginPiedWebFeed']);
   assert.deepEqual(JSON.parse(JSON.stringify(await next.rl.startup.take('PluginPiedWebFeed', params, '').cached)), data);
